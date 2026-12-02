@@ -35,8 +35,7 @@ public sealed class ProfileStore
     public Profile Load(string name)
     {
         var json = File.ReadAllText(PathFor(name));
-        var profile = JsonSerializer.Deserialize<Profile>(json, JsonOptions)
-            ?? throw new InvalidDataException($"Profile '{name}' could not be parsed.");
+        var profile = Parse(json, $"Profile '{name}' could not be parsed.");
         if (!IsSameProfile(profile.Name ?? "", name)) profile.Name = name;
         return profile;
     }
@@ -49,9 +48,9 @@ public sealed class ProfileStore
 
     /// <summary>A profile from JSON Serialize wrote (e.g. an earlier version kept for undo).</summary>
     public Profile Deserialize(string json) =>
-        JsonSerializer.Deserialize<Profile>(json, JsonOptions) ?? throw new InvalidDataException("The profile could not be parsed.");
+        Parse(json, "The profile could not be parsed.");
 
-    public void SaveSerialized(string name, string json) => File.WriteAllText(PathFor(name), json);
+    public void SaveSerialized(string name, string json) => SafeFile.WriteAllText(PathFor(name), json);
 
     public bool Exists(string name) => File.Exists(PathFor(name));
 
@@ -154,7 +153,15 @@ public sealed class ProfileStore
         return profile;
     }
 
-    private string BackupFolderFor(string name) => Path.Combine(BackupsDirectory, SanitizeFileName(name));
+    private string BackupFolderFor(string name)
+    {
+        var folder = Path.GetFullPath(Path.Combine(BackupsDirectory, SanitizeFolderName(name)));
+        // Belt and braces: never hand out a folder that isn't strictly inside Backups.
+        var root = Path.GetFullPath(BackupsDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!folder.StartsWith(root, StringComparison.OrdinalIgnoreCase) || folder.Length <= root.Length)
+            throw new InvalidOperationException($"'{name}' can't be used as a profile name.");
+        return folder;
+    }
 
     /// <summary>True if both names map to the same profile file (e.g. they differ only in capitals).</summary>
     public bool IsSameProfile(string a, string b) => string.Equals(PathFor(a), PathFor(b), StringComparison.OrdinalIgnoreCase);
@@ -175,23 +182,104 @@ public sealed class ProfileStore
     public Profile LoadFromFile(string path)
     {
         var json = File.ReadAllText(path);
-        return JsonSerializer.Deserialize<Profile>(json, JsonOptions)
-            ?? throw new InvalidDataException($"'{path}' could not be parsed as a profile.");
+        return Parse(json, $"'{path}' could not be parsed as a profile.");
     }
+
+    /// <summary>Reads a profile's JSON, then repairs what a damaged or hand-edited file can leave
+    /// behind (see Repair). Throws JsonException or InvalidDataException if it isn't a profile.</summary>
+    private static Profile Parse(string json, string error)
+    {
+        var profile = JsonSerializer.Deserialize<Profile>(json, JsonOptions) ?? throw new InvalidDataException(error);
+        Repair(profile);
+        return profile;
+    }
+
+    /// <summary>Makes a profile read from a file safe to use: missing lists become empty, empty
+    /// entries and mappings with no input or output are dropped, and calibration numbers are kept
+    /// in range (a dead zone of 1 or a curve of 0 would turn an axis into nonsense).</summary>
+    public static void Repair(Profile profile)
+    {
+        profile.Name ??= "";
+        profile.Bindings = Clean(profile.Bindings).Where(b => b.Source is not null && b.Target is not null).ToList();
+        profile.KeyBindings = Clean(profile.KeyBindings).Where(k => k.Source is not null).ToList();
+        foreach (var keyBinding in profile.KeyBindings)
+            keyBinding.Sequence?.RemoveAll(step => step is null || step.Keys is null);
+        profile.AxisCalibrations = Clean(profile.AxisCalibrations).Where(c => c.Calibration is not null).ToList();
+        foreach (var entry in profile.AxisCalibrations)
+        {
+            var c = entry.Calibration;
+            c.DeadZone = double.IsFinite(c.DeadZone) ? Math.Clamp(c.DeadZone, 0, 0.95) : 0;
+            c.Curve = double.IsFinite(c.Curve) ? Math.Clamp(c.Curve, 0.1, 10) : 1;
+        }
+        profile.InputLabels = Clean(profile.InputLabels).Where(l => l.Label is not null).ToList();
+        profile.DeviceLabels ??= [];
+        foreach (var key in profile.DeviceLabels.Where(p => p.Value is null).Select(p => p.Key).ToList()) profile.DeviceLabels.Remove(key);
+        profile.ExcludedDeviceGuids ??= [];
+        profile.DeviceOrder ??= [];
+        profile.ExcludedControls = Clean(profile.ExcludedControls);
+        profile.KnownRawInputDeviceGuids ??= [];
+        profile.RawInputLearnedKeys = Clean(profile.RawInputLearnedKeys);
+        profile.AxisModes = Clean(profile.AxisModes);
+        profile.ButtonImages = Clean(profile.ButtonImages);
+        profile.LayoutPages = Clean(profile.LayoutPages);
+        foreach (var page in profile.LayoutPages)
+        {
+            page.Name ??= "Layout";
+            page.Markers = Clean(page.Markers);
+            page.Texts = Clean(page.Texts);
+            foreach (var text in page.Texts) text.Text ??= "";
+        }
+        profile.KeyScreenSettings = Clean(profile.KeyScreenSettings);
+        profile.Modes = Clean(profile.Modes).Where(m => !string.IsNullOrWhiteSpace(m.Name)).ToList();
+    }
+
+    private static List<T> Clean<T>(List<T>? list) where T : class => list is null ? [] : list.Where(item => item is not null).ToList();
 
     /// <summary>Saves a profile to an arbitrary file path (as opposed to Save(profile), which only
     /// writes inside ProfilesDirectory) - for exporting a profile to share or back up.</summary>
     public void SaveToFile(Profile profile, string path)
     {
         var json = JsonSerializer.Serialize(profile, JsonOptions);
-        File.WriteAllText(path, json);
+        SafeFile.WriteAllText(path, json);
     }
 
     private string PathFor(string name) => Path.Combine(ProfilesDirectory, $"{SanitizeFileName(name)}.json");
 
+    /// <summary>Why a profile can't be called this, or null if it can.</summary>
+    public static string? NameProblem(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "Type a name for the profile.";
+        if (name != name.Trim()) return "A profile name can't start or end with a space.";
+        if (name.EndsWith('.')) return "A profile name can't end with a dot.";
+        if (name.Length > 100) return "That name is too long - keep it under 100 characters.";
+        if (IsReservedDeviceName(name)) return $"Windows keeps the name '{name}' for itself - pick another.";
+        return null;
+    }
+
     private static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();
-        return new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+        var safe = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+        return IsReservedDeviceName(safe) ? "_" + safe : safe;
+    }
+
+    /// <summary>The name of a profile's backups folder. Windows drops dots and spaces from the end
+    /// of a folder name, and "." and ".." mean "this folder" and "the folder above", so those are
+    /// swapped for underscores - otherwise a profile called ".." would have the whole profiles
+    /// folder as its backups folder, and deleting it would delete every profile.</summary>
+    private static string SanitizeFolderName(string name)
+    {
+        var safe = SanitizeFileName(name);
+        var trimmed = safe.TrimEnd('.', ' ');
+        return trimmed + new string('_', safe.Length - trimmed.Length);
+    }
+
+    /// <summary>CON, PRN, AUX, NUL, COM1-9 and LPT1-9 (with or without an extension) are device
+    /// names on Windows, not files.</summary>
+    private static bool IsReservedDeviceName(string name)
+    {
+        var stem = name.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+        return stem is "CON" or "PRN" or "AUX" or "NUL"
+            || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && stem[3] is >= '1' and <= '9';
     }
 }

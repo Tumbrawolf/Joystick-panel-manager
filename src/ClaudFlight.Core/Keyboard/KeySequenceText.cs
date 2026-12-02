@@ -60,7 +60,13 @@ public static partial class KeySequenceText
                 }
                 if (!keys.Contains(vkey)) keys.Add(vkey);
             }
-            steps.Add(new KeyStep { Keys = keys });
+            var step = new KeyStep { Keys = keys };
+            if (ClaudFlight.Core.Mapping.StartMenuGuard.OpensStartMenu(step))
+            {
+                error = $"\"{raw}\": Ctrl+Esc opens the Start menu, so ClaudFlight never presses it.";
+                return null;
+            }
+            steps.Add(step);
         }
 
         if (steps.Count == 0) { error = "Type at least one key, e.g. \"G\" or \"Ctrl+L, Enter\"."; return null; }

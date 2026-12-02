@@ -23,7 +23,7 @@ public class XKeysTests
         var a1 = XKeysLayout.Original()[0];
         Assert.Equal(Bytes("00 00 00 06 00 04 FE 04 1E FE 1E"), XKeysLayout.Encode(a1, out var error));
         Assert.Null(error);
-        var c4 = XKeysLayout.Original().Single(k => k.Id == 0x1A);
+        var c4 = XKeysLayout.Original().Single(k => k.Id == 0x1A && k.Layer == 1);
         Assert.Equal(Bytes("1A 00 00 06 00 06 FE 06 21 FE 21"), XKeysLayout.Encode(c4, out _));
     }
 
@@ -107,13 +107,17 @@ public class XKeysTests
         var keys = XKeysLayout.Original();
         keys[0] = new XKeysKeySetting { Id = 0, Action = XKeysAction.Hold, Text = "A" };
         keys[5] = new XKeysKeySetting { Id = 0x08 };
-        var stored = keys.ToDictionary(k => k.Id, k => XKeysLayout.Encode(k, out _)!);
+        keys[XKeysLayout.Index(0x1C, 1)] = new XKeysKeySetting { Id = 0x1C, Action = XKeysAction.ShiftLayer };
+        keys[XKeysLayout.Index(0x09, 2)] = new XKeysKeySetting { Id = 0x09, Layer = 2, Action = XKeysAction.Hold, Text = "Ctrl+F" };
+        Dictionary<int, byte[]> Stored(int layer) => keys.Where(k => k.Layer == layer).ToDictionary(k => k.Id, k => XKeysLayout.Encode(k, out _)!);
 
-        var text = XKeysLayout.FormatBackup(Bytes("00 08 12 01 04 10 00"), stored);
+        var text = XKeysLayout.FormatBackup(Bytes("00 08 12 01 04 10 00"), Stored(1), Stored(2));
         var back = XKeysLayout.ParseBackup(text);
 
         Assert.NotNull(back);
-        Assert.Equal(keys.Select(k => (k.Id, k.Action, k.Text)), back.Select(k => (k.Id, k.Action, k.Text)));
+        // Same keys, stored the same way ("Ctrl" reads back under its full name, "Left Ctrl").
+        Assert.Equal(keys.Select(k => (k.Id, k.Layer, k.Action)), back.Select(k => (k.Id, k.Layer, k.Action)));
+        Assert.Equal(keys.Select(k => XKeysLayout.Encode(k, out _)), back.Select(k => XKeysLayout.Encode(k, out _)));
         Assert.Null(XKeysLayout.ParseBackup("not a backup"));
     }
 
@@ -123,7 +127,76 @@ public class XKeysTests
         const string text = "G {00 08 12 01 04 10 00}\nL1\n00 {00 00 06 00 04 FE 04 1E FE 1E}\n1C {00 00 06 00 08 FE 08 21 FE 21}\nL2\n00 (empty, 0 bytes)\n";
         var keys = XKeysLayout.ParseBackup(text)!;
         Assert.Equal("Type A, 1", XKeysLayout.Describe(keys[0]));
-        Assert.Equal("Type E, 4", XKeysLayout.Describe(keys[^1]));
+        Assert.Equal("Type E, 4", XKeysLayout.Describe(keys[XKeysLayout.Index(0x1C, 1)]));
+        Assert.Equal(XKeysAction.Nothing, keys[^1].Action);
         Assert.Equal(XKeysAction.Nothing, keys[1].Action);
+    }
+
+    [Fact]
+    public void Layer_keys_are_stored_as_a_flag_and_FF()
+    {
+        // As in P.I.'s XKP file format document: "1C {04 FF}" is a toggle key.
+        var shift = new XKeysKeySetting { Id = 0x1C, Action = XKeysAction.ShiftLayer };
+        Assert.Equal(Bytes("1C 02 FF"), XKeysLayout.Encode(shift, out _));
+        var toggle = new XKeysKeySetting { Id = 0x1C, Action = XKeysAction.ToggleLayer };
+        Assert.Equal(Bytes("1C 04 FF"), XKeysLayout.Encode(toggle, out _));
+
+        Assert.Equal(XKeysAction.ShiftLayer, XKeysLayout.Decode(0x1C, Bytes("1C 02 FF")).Action);
+        Assert.Equal(XKeysAction.ToggleLayer, XKeysLayout.Decode(0x1C, Bytes("1C 04 FF")).Action);
+        // A repeating key keeps its flag, so it's left as it is.
+        Assert.Equal(XKeysAction.Raw, XKeysLayout.Decode(0x1C, Bytes("1C 01 00 01 02 04 FE 04")).Action);
+    }
+
+    [Fact]
+    public void A_layer_key_has_nothing_on_layer_2()
+    {
+        var keys = XKeysLayout.Empty();
+        keys[XKeysLayout.Index(0x00, 1)] = new XKeysKeySetting { Id = 0x00, Action = XKeysAction.ShiftLayer };
+        var onLayer2 = new XKeysKeySetting { Id = 0x00, Layer = 2, Action = XKeysAction.Hold, Text = "F" };
+        keys[XKeysLayout.Index(0x00, 2)] = onLayer2;
+        Assert.Contains("switches layers", XKeysLayout.Problem(onLayer2, keys));
+
+        onLayer2.Action = XKeysAction.Nothing;
+        Assert.Null(XKeysLayout.Problem(onLayer2, keys));
+
+        var layerKeyOnLayer2 = new XKeysKeySetting { Id = 0x01, Layer = 2, Action = XKeysAction.ToggleLayer };
+        Assert.Null(XKeysLayout.Encode(layerKeyOnLayer2, out var error));
+        Assert.Contains("layer-1", error);
+    }
+
+    [Fact]
+    public void Old_settings_with_layer_1_only_still_load()
+    {
+        var saved = System.Text.Json.JsonSerializer.Deserialize<XKeysKeySetting>("""{"Id":9,"Action":1,"Text":"Ctrl+Shift+F","RawHex":null}""")!;
+        Assert.Equal(1, saved.Layer);
+        Assert.Equal(XKeysAction.Hold, saved.Action);
+    }
+
+    [Fact]
+    public void The_pads_own_layer_2_marker_is_ignored()
+    {
+        // Read off a real pad after writing a layer-2 key to A1: its layer-1 key gained flag 08.
+        var read = Bytes("00 08 00 01 02 04 FE 04");
+        Assert.Equal("Hold A", XKeysLayout.Describe(XKeysLayout.Decode(0x00, read, 1)));
+        Assert.True(XKeysLayout.ReadsBackAs(Bytes("00 00 00 01 02 04 FE 04"), read));
+        Assert.False(XKeysLayout.ReadsBackAs(Bytes("00 00 00 01 02 05 FE 05"), read));
+
+        Assert.True(XKeysLayout.IsLayerKeyData(Bytes("1C 02 FF")));
+        Assert.False(XKeysLayout.IsLayerKeyData(Bytes("1C 00 FF")));
+    }
+
+    [Fact]
+    public void Game_safe_keys_are_all_different_and_fit_on_the_pad()
+    {
+        var keys = XKeysLayout.GameSafe();
+        var layer1 = keys.Where(k => k.Layer == 1).ToList();
+        Assert.All(layer1, k => Assert.Null(XKeysLayout.Problem(k, keys)));
+        Assert.Equal(20, layer1.Select(k => k.Text).Distinct().Count());
+        Assert.All(keys.Where(k => k.Layer == 2), k => Assert.Equal(XKeysAction.Nothing, k.Action));
+
+        Assert.Equal("Ctrl+Alt+Shift+F1", keys[XKeysLayout.Index(0x00, 1)].Text); // A1
+        Assert.Equal("Ctrl+Alt+Shift+F2", keys[XKeysLayout.Index(0x08, 1)].Text); // A2
+        // Nothing Windows reacts to with Ctrl+Alt (Delete), Alt (F4) or Shift (numpad digits).
+        Assert.DoesNotContain(layer1, k => k.Text.EndsWith("+F4") || k.Text.EndsWith("+Delete") || k.Text.Contains("Numpad 1"));
     }
 }

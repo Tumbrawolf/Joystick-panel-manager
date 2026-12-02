@@ -44,11 +44,51 @@ internal static class KeyboardInjector
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint numInputs, Input[] inputs, int size);
 
+    private const uint KeyEventFExtendedKey = 0x0001;
+    private const uint MapVkVkToVscEx = 4;
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint code, uint mapType);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    /// <summary>Raised (once per program) when Windows looks to be throwing away the keys sent to the
+    /// program in front: it's running as administrator and ClaudFlight isn't, or SendInput refused
+    /// them. The argument is that program's name, if known.</summary>
+    public static event Action<string?>? Blocked;
+
+    private static uint _checkedProcessId;
+    private static bool _checkedBlocked;
+
     public static void KeyDown(int virtualKeyCode) => Send(virtualKeyCode, up: false);
     public static void KeyUp(int virtualKeyCode) => Send(virtualKeyCode, up: true);
 
+    /// <summary>Sends the key with its scan code as well as its virtual-key code: games that read
+    /// the keyboard through DirectInput or raw input (most flight sims) go by the scan code and
+    /// ignore a key without one. Keys that have an E0 prefix on a real keyboard (arrows, Insert,
+    /// Home, Page Up, Numpad /, Right Ctrl, Right Alt...) get the extended flag so they aren't
+    /// taken for their numpad twins. Pause (E1 1D 45 on a real keyboard) can't be described in one
+    /// scan code, so it goes by its virtual-key code alone.</summary>
     private static void Send(int virtualKeyCode, bool up)
     {
+        ushort scan = 0;
+        uint extended = 0;
+        var code = MapVirtualKey((uint)virtualKeyCode, MapVkVkToVscEx);
+        switch (code & 0xFF00)
+        {
+            case 0x0000:
+                scan = (ushort)(code & 0xFF);
+                break;
+            case 0xE000:
+                scan = (ushort)(code & 0xFF);
+                extended = KeyEventFExtendedKey;
+                break;
+            // 0xE100 (Pause): no scan code, see above.
+        }
         var input = new Input
         {
             Type = InputKeyboard,
@@ -57,10 +97,25 @@ internal static class KeyboardInjector
                 Keyboard = new KeyboardInput
                 {
                     VirtualKey = (ushort)virtualKeyCode,
-                    Flags = up ? KeyEventFKeyUp : 0,
+                    ScanCode = scan,
+                    Flags = (up ? KeyEventFKeyUp : 0) | extended,
                 },
             },
         };
-        SendInput(1, [input], Marshal.SizeOf<Input>());
+        var sent = SendInput(1, [input], Marshal.SizeOf<Input>());
+        if (!up) CheckBlocked(sent == 0);
+    }
+
+    /// <summary>Windows silently drops simulated keys aimed at a program running with higher rights
+    /// than the sender (and SendInput doesn't always say so), so look at the program in front.</summary>
+    private static void CheckBlocked(bool refused)
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var processId);
+        if (processId == 0) return;
+        if (processId == _checkedProcessId && !refused) return;
+        var wasBlocked = processId == _checkedProcessId && _checkedBlocked;
+        _checkedProcessId = processId;
+        _checkedBlocked = refused || Elevation.IsAboveUs(processId);
+        if (_checkedBlocked && !wasBlocked) Blocked?.Invoke(Elevation.ProcessName(processId));
     }
 }

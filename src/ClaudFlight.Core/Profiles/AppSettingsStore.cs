@@ -37,21 +37,36 @@ public sealed class AppSettingsStore
         _path = Path.Combine(dir, "settings.json");
     }
 
+    /// <summary>Set by Load when settings.json couldn't be read and fresh settings were used
+    /// instead: what happened, to tell the user. Null when it loaded fine.</summary>
+    public string? LoadProblem { get; private set; }
+
     public AppSettings Load()
     {
+        LoadProblem = null;
         if (!File.Exists(_path)) return new AppSettings();
         try
         {
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path)) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path)) ?? new AppSettings();
+            settings.GameProfiles ??= [];
+            settings.GameProfiles.RemoveAll(g => g is null || g.ProcessName is null || g.ProfileName is null);
+            settings.XKeysKeys ??= [];
+            settings.XKeysKeys.RemoveAll(k => k is null);
+            return settings;
         }
         catch (JsonException)
         {
+            // Keep the damaged file rather than letting the next save write over it.
+            var kept = _path + ".damaged";
+            try { File.Copy(_path, kept, overwrite: true); } catch (IOException) { kept = null; } catch (UnauthorizedAccessException) { kept = null; }
+            LoadProblem = "ClaudFlight's settings file was damaged, so it started with fresh settings (games, X-keys layout and last profile)."
+                + (kept is null ? "" : $" The damaged file is kept as {kept}.");
             return new AppSettings();
         }
     }
 
     public void Save(AppSettings settings)
     {
-        File.WriteAllText(_path, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+        SafeFile.WriteAllText(_path, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
     }
 }

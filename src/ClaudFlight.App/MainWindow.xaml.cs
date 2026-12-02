@@ -47,6 +47,9 @@ public partial class MainWindow : Window
         _keyRecorder = new KeyOutputRecorder(new SendInputKeyOutput());
         _engine = new MappingEngine(AllDevices, _vjoyRecorder, _keyRecorder);
         HookEngineEvents();
+        SendInputKeyOutput.Blocked += program => Notify(
+            $"Windows is blocking ClaudFlight's keyboard keys to {program ?? "the program in front"}, because it runs as administrator and ClaudFlight doesn't. "
+            + "Run ClaudFlight as administrator too (or the game normally) for its keys to reach it.");
 
         InitializeComponent();
         DataContext = this;
@@ -107,16 +110,35 @@ public partial class MainWindow : Window
         // Auto-load whatever profile was active last time the app was closed, so renames,
         // calibration, and mappings persist across restarts without an explicit Load click.
         _settings = _settingsStore.Load();
+        var startupProblem = _settingsStore.LoadProblem;
         if (_settings.LastProfileName is { } lastName)
         {
-            try { _currentProfile = _profileStore.Load(lastName); }
-            catch (IOException) { /* profile file missing/moved; fall back to a blank profile */ }
+            try
+            {
+                _currentProfile = _profileStore.Load(lastName);
+            }
+            catch (FileNotFoundException)
+            {
+                // Deleted or moved outside ClaudFlight: start with a blank profile.
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException or InvalidOperationException)
+            {
+                // A damaged file must never stop the app starting (it would fail at every sign-in).
+                // Start blank under another name, so autosave can't write over the damaged file
+                // before the user has had a chance to restore it from Backups.
+                _currentProfile = new Profile { Name = _profileStore.UniqueName($"{lastName} (new)") };
+                startupProblem = (startupProblem is null ? "" : startupProblem + "\n\n")
+                    + $"Profile '{lastName}' couldn't be opened ({ex.Message}). ClaudFlight started with a new, empty profile instead; "
+                    + $"the old file is untouched - Backups... on the Profiles tab has earlier copies of it.";
+            }
         }
+        if (startupProblem is not null) Dispatcher.BeginInvoke(() => ShowStartupProblem(startupProblem), DispatcherPriority.ApplicationIdle);
 
         // Restore each Raw Input device's learned button set before the first refresh, so its
         // button count/numbering is already correct instead of starting at zero known buttons
         // and waiting for every key to be pressed again this session.
         SyncRawInputWithProfile();
+        HookXKeysReadout();
 
         _engine.LoadProfile(_currentProfile);
         RefreshDevices();
@@ -128,6 +150,22 @@ public partial class MainWindow : Window
         _autosaveTimer.Start();
         _gameWatchTimer.Tick += (_, _) => CheckGameProfiles();
         _gameWatchTimer.Start();
+    }
+
+    /// <summary>Tells the user something went wrong while starting - as a tray message when
+    /// started hidden at sign-in, else in a box.</summary>
+    private void ShowStartupProblem(string message)
+    {
+        if (IsVisible) MessageBox.Show(this, message, "ClaudFlight", MessageBoxButton.OK, MessageBoxImage.Warning);
+        else _trayIcon?.ShowBalloonTip(10000, "ClaudFlight", message, System.Windows.Forms.ToolTipIcon.Warning);
+    }
+
+    /// <summary>For the crash handler: lets go of every key ClaudFlight is holding and every vJoy
+    /// device it has, so nothing stays pressed in Windows or the game after the app is gone.</summary>
+    internal void ReleaseAllOutputs()
+    {
+        try { _engine.LoadProfile(new Profile()); } catch (Exception) { /* keep going: the vJoy part below matters too */ }
+        try { _vjoyManager.Dispose(); } catch (Exception) { }
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -826,8 +864,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        var sourceGuid = FindAnyDeviceGuid(imported) ?? device.DeviceGuid;
+        var keepKeys = ConfirmImportedKeys(imported.KeyBindings.Where(k => k.Source.DeviceGuid == sourceGuid).ToList(), "Import device");
+        if (keepKeys is null) return;
+        if (keepKeys == false) imported.KeyBindings.Clear();
+
         ImportIntoDevice(device, imported);
-        MessageBox.Show(this, $"Imported '{imported.Name}' into '{device.Label}'.\n\nClick Save if you want to keep this in your saved profile.",
+        MessageBox.Show(this, $"Imported '{imported.Name}' into '{device.Label}'. It's saved in this profile straight away - Undo (Ctrl+Z) takes it back.",
             "Import device", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 

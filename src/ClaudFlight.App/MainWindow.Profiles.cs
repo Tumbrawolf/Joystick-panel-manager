@@ -167,9 +167,9 @@ public partial class MainWindow
         if (SelectedProfileName is not { } oldName) return;
         var newName = ProfileRenameBox.Text.Trim();
         if (newName == oldName) return;
-        if (newName.Length == 0)
+        if (ProfileStore.NameProblem(newName) is { } problem)
         {
-            MessageBox.Show(this, "Type a name for the profile first.", "Rename profile", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, problem, "Rename profile", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (!_profileStore.IsSameProfile(oldName, newName) && _profileStore.Exists(newName))
@@ -281,8 +281,15 @@ public partial class MainWindow
         try
         {
             imported = _profileStore.LoadFromFile(dialog.FileName);
+            var keepKeys = ConfirmImportedKeys(imported.KeyBindings, "Import profile");
+            if (keepKeys is null) return;
+            if (keepKeys == false) imported.KeyBindings.Clear();
+
+            // A name Windows can't store safely (".." would even point at the profiles folder
+            // itself) falls back to the file's name, then to a plain one.
+            if (ProfileStore.NameProblem(imported.Name) is not null) imported.Name = Path.GetFileNameWithoutExtension(dialog.FileName).Trim();
+            if (ProfileStore.NameProblem(imported.Name) is not null) imported.Name = "Imported profile";
             // Never overwrite a saved profile that happens to share its name.
-            if (string.IsNullOrWhiteSpace(imported.Name)) imported.Name = Path.GetFileNameWithoutExtension(dialog.FileName);
             if (_profileStore.Exists(imported.Name)) imported.Name = _profileStore.UniqueName($"{imported.Name} (imported)");
             _profileStore.Save(imported);
         }
@@ -308,6 +315,28 @@ public partial class MainWindow
 
     /// <summary>Fills the game picker with programs that have a window. Listing them takes a moment
     /// on a busy PC, so it's done in the background; the picker keeps whatever was typed meanwhile.</summary>
+    /// <summary>Before keeping keyboard mappings from a file someone may have sent: shows what they
+    /// press and asks. True keeps them, false imports without them, null cancels the import.</summary>
+    private bool? ConfirmImportedKeys(IReadOnlyList<ClaudFlight.Core.Models.KeyBinding> keyBindings, string title)
+    {
+        if (keyBindings.Count == 0) return true;
+        const int Shown = 12;
+        var lines = ClaudFlight.Core.Mapping.KeyMappingSummary.Describe(keyBindings);
+        var list = string.Join("\n", lines.Take(Shown).Select(line => "  • " + line));
+        if (lines.Count > Shown) list += $"\n  …and {lines.Count - Shown} more";
+        var answer = MessageBox.Show(this,
+            $"This file has {lines.Count} {(lines.Count == 1 ? "mapping" : "mappings")} that press keyboard keys:\n\n{list}\n\n" +
+            "Keyboard keys go to whatever program is in front, not just your game, so only keep them if you trust where the file came from.\n\n" +
+            "Yes - keep them\nNo - import everything else, without them\nCancel - don't import",
+            title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+        return answer switch
+        {
+            MessageBoxResult.Yes => true,
+            MessageBoxResult.No => false,
+            _ => null,
+        };
+    }
+
     private async void RefreshRunningPrograms()
     {
         if (_listingPrograms) return;

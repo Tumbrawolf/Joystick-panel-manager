@@ -65,7 +65,11 @@ public sealed class VJoyManager : IDisposable, ClaudFlight.Core.Mapping.IVJoyOut
     public void Relinquish(uint deviceId)
     {
         if (!IsAvailable) return;
-        if (_acquired.Remove(deviceId)) VJoyNative.RelinquishVJD(deviceId);
+        if (!_acquired.Remove(deviceId)) return;
+        // vJoy keeps showing a device's last buttons and axes after it's let go, so put it back
+        // to rest first - otherwise a button held at the time would stay pressed in the game.
+        VJoyNative.ResetVJD(deviceId);
+        VJoyNative.RelinquishVJD(deviceId);
     }
 
     /// <param name="normalized">-1..1</param>

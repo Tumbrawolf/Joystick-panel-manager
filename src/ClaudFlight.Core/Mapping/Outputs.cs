@@ -31,6 +31,15 @@ public interface IKeyOutput
 /// <summary>The real keyboard: simulated key presses via SendInput.</summary>
 public sealed class SendInputKeyOutput : IKeyOutput
 {
+    /// <summary>Raised (once per program) when Windows looks to be dropping the keys sent to the
+    /// program in front, because it runs as administrator and ClaudFlight doesn't. The argument is
+    /// that program's name, if known.</summary>
+    public static event Action<string?>? Blocked
+    {
+        add => KeyboardInjector.Blocked += value;
+        remove => KeyboardInjector.Blocked -= value;
+    }
+
     public void KeyDown(int virtualKeyCode) => KeyboardInjector.KeyDown(virtualKeyCode);
     public void KeyUp(int virtualKeyCode) => KeyboardInjector.KeyUp(virtualKeyCode);
 }

@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using ClaudFlight.Core.StreamDock;
 using Microsoft.Win32.SafeHandles;
+using static ClaudFlight.Core.XKeys.XKeysUsb;
 
 namespace ClaudFlight.Core.XKeys;
 
@@ -29,63 +29,102 @@ public sealed class XKeysException(string message) : Exception(message);
 /// and write a key (06). The settings and protect-mode requests (04, 09) are never sent.</summary>
 public static class XKeysProgrammer
 {
-    private const string ProgrammingId = "vid_05f3&pid_0232";
-    private const string KeyboardId = "vid_05f3&pid_0273";
+    // USB control request types: vendor request, recipient "other", host-to-pad or pad-to-host.
+    private const byte VendorToPad = 0x42;
+    private const byte VendorFromPad = 0xC2;
 
-    /// <summary>GUID_DEVINTERFACE_USB_DEVICE: every USB device has one, whatever its driver.</summary>
-    private static readonly Guid UsbDeviceInterface = new("A5DCBF10-6530-11D2-901F-00C04FB951ED");
+    // The requests ClaudFlight uses. 04 (settings) and 09 (protect mode)
+    // are deliberately missing: Connection.Send refuses anything not listed here.
+    private const byte RequestSelectLayer = 0x02;   // data: 02 = layer 1, 03 = layer 2
+    private const byte RequestReadSettings = 0x03;  // the pad's 7-byte settings block
+    private const byte RequestReadKey = 0x05;       // value = key id
+    private const byte RequestWriteKey = 0x06;      // data = the key's bytes
+    private const byte RequestClear = 0x08;         // P.I.'s "Reset keyboard", data: 08
+
+    private const byte Layer1 = 0x02;
+    private const byte Layer2 = 0x03;
+    private const byte ClearAllKeys = 0x08;
+
+    private const int SettingsLength = 7;
+    private const ushort MaxKeyLength = 0x800;
+
+    /// <summary>How long the pad takes to wipe its memory after a clear.</summary>
+    private const int ClearSettleMs = 2000;
+
+    /// <summary>Pause between key writes, so the pad has stored one before the next arrives.</summary>
+    private const int KeyWriteGapMs = 50;
+
+    /// <summary>Pause after picking a layer, and before reading back after a write.</summary>
+    private const int LayerSettleMs = 30;
+    private const int VerifySettleMs = 100;
+
+    private const uint TransferTimeoutMs = 3000;
 
     public static XKeysPadState GetState()
     {
-        var paths = HidNative.EnumerateInterfacePaths(UsbDeviceInterface);
+        var paths = ClaudFlight.Core.StreamDock.HidNative.EnumerateInterfacePaths(UsbDeviceInterface);
         if (paths.Any(p => p.Contains(ProgrammingId, StringComparison.OrdinalIgnoreCase))) return XKeysPadState.ProgrammingMode;
         if (paths.Any(p => p.Contains(KeyboardId, StringComparison.OrdinalIgnoreCase))) return XKeysPadState.KeyboardMode;
         return XKeysPadState.NotConnected;
     }
 
-    /// <summary>The pad's settings block and its layer-1 keys ([id, ...], empty for a blank key).</summary>
-    public static (byte[] General, Dictionary<int, byte[]> Keys) Read()
+    /// <summary>The pad's settings block and its keys on each layer ([id, ...], empty for a blank key).</summary>
+    public static (byte[] General, Dictionary<int, byte[]> Layer1, Dictionary<int, byte[]> Layer2) Read()
     {
         using var pad = Connection.Open();
-        return (pad.ReadGeneral(), pad.ReadKeys());
+        return (pad.ReadGeneral(), pad.ReadKeys(1), pad.ReadKeys(2));
     }
 
-    /// <summary>Replaces every key on the pad with the given ones (from XKeysLayout.Encode; empty
-    /// ones are left blank), then reads them all back to check. First saves what the pad had in
-    /// backupDirectory, and returns that file's path.</summary>
-    public static string Write(IReadOnlyList<byte[]> keys, string backupDirectory, Action<string> progress)
+    /// <summary>Replaces every key on the pad with the given ones for each layer (from
+    /// XKeysLayout.Encode; empty ones are left blank), then reads them all back to check. First
+    /// saves what the pad had in backupDirectory, and returns that file's path.</summary>
+    public static string Write(IReadOnlyList<byte[]> layer1, IReadOnlyList<byte[]> layer2, string backupDirectory, Action<string> progress)
     {
-        foreach (var key in keys.Where(k => k.Length > 0))
-            if (key.Length < 5 || !XKeysLayout.KeyIds.Contains(key[0]) || key.Length != 5 + ((key[2] << 8) | key[3]) + key[4])
-                throw new ArgumentException("Bad key data.", nameof(keys));
+        foreach (var key in layer1.Concat(layer2).Where(k => k.Length > 0))
+        {
+            if (!XKeysLayout.KeyIds.Contains(key[0]) || !XKeysLayout.IsLayerKeyData(key) && (key.Length < 5 || key.Length != 5 + ((key[2] << 8) | key[3]) + key[4]))
+                throw new ArgumentException("Bad key data.");
+        }
 
         using var pad = Connection.Open();
         progress("Reading what's on the pad...");
         var general = pad.ReadGeneral();
-        var before = pad.ReadKeys();
+        var before1 = pad.ReadKeys(1);
+        var before2 = pad.ReadKeys(2);
         Directory.CreateDirectory(backupDirectory);
         var backup = Path.Combine(backupDirectory, $"X-keys {DateTime.Now:yyyy-MM-dd HHmmss}.txt");
-        File.WriteAllText(backup, XKeysLayout.FormatBackup(general, before));
+        File.WriteAllText(backup, XKeysLayout.FormatBackup(general, before1, before2));
 
         progress("Clearing the pad...");
-        pad.Send(0x08, [0x08]);
-        Thread.Sleep(2000);
+        pad.Send(RequestClear, [ClearAllKeys]);
+        Thread.Sleep(ClearSettleMs);
         if (!pad.ReadGeneral().SequenceEqual(general))
             throw new XKeysException("The pad's settings changed when it was cleared, so ClaudFlight stopped before writing keys. Its keys are blank now - your old ones are saved in " + backup);
 
-        pad.SelectLayer1();
-        var toWrite = keys.Where(k => k.Length > 0).ToList();
-        for (var i = 0; i < toWrite.Count; i++)
+        var toWrite = new[] { layer1, layer2 }.Select(keys => keys.Where(k => k.Length > 0).ToList()).ToArray();
+        var total = toWrite.Sum(keys => keys.Count);
+        var written = 0;
+        for (var layer = 1; layer <= 2; layer++)
         {
-            progress($"Writing key {XKeysLayout.Label(toWrite[i][0])} ({i + 1} of {toWrite.Count})...");
-            pad.Send(0x06, toWrite[i]);
-            Thread.Sleep(50);
+            pad.SelectLayer(layer);
+            foreach (var key in toWrite[layer - 1])
+            {
+                progress($"Writing key {XKeysLayout.Label(key[0])}{(layer == 2 ? " (layer 2)" : "")} ({++written} of {total})...");
+                pad.Send(RequestWriteKey, key);
+                Thread.Sleep(KeyWriteGapMs);
+            }
         }
 
         progress("Checking...");
-        Thread.Sleep(100);
-        var after = pad.ReadKeys();
-        var wrong = toWrite.Where(k => !after.TryGetValue(k[0], out var got) || !got.SequenceEqual(k)).Select(k => XKeysLayout.Label(k[0])).ToList();
+        Thread.Sleep(VerifySettleMs);
+        var wrong = new List<string>();
+        for (var layer = 1; layer <= 2; layer++)
+        {
+            var after = pad.ReadKeys(layer);
+            wrong.AddRange(toWrite[layer - 1]
+                .Where(k => !XKeysLayout.IsLayerKeyData(k) && (!after.TryGetValue(k[0], out var got) || !XKeysLayout.ReadsBackAs(k, got)))
+                .Select(k => XKeysLayout.Label(k[0]) + (layer == 2 ? " (layer 2)" : "")));
+        }
         if (wrong.Count > 0)
             throw new XKeysException($"These keys didn't read back the way they were written: {string.Join(", ", wrong)}. The pad may be out of memory - try shorter sequences. Your old keys are saved in {backup}");
         return backup;
@@ -100,36 +139,26 @@ public static class XKeysProgrammer
 
         public static Connection Open()
         {
-            var path = HidNative.EnumerateInterfacePaths(UsbDeviceInterface).FirstOrDefault(p => p.Contains(ProgrammingId, StringComparison.OrdinalIgnoreCase))
+            var path = FindPath(ProgrammingId)
                 ?? throw new XKeysException(GetState() == XKeysPadState.KeyboardMode
                     ? "The X-keys is in keyboard mode. Flip its switch up (the red light comes on) to program it."
                     : "No X-keys found. Plug it in and flip its switch up (the red light comes on).");
-            var file = CreateFileW(path, GenericRead | GenericWrite, FileShareRead | FileShareWrite, IntPtr.Zero, OpenExisting, FileFlagOverlapped, IntPtr.Zero);
-            if (file.IsInvalid)
-            {
-                var error = Marshal.GetLastWin32Error();
-                file.Dispose();
+            if (!TryOpen(path, out var file, out var usb, out var error))
                 throw new XKeysException($"Couldn't open the X-keys ({new Win32Exception(error).Message}). Close any other program using it and try again. " + WinUsbHelp);
-            }
-            if (!WinUsb_Initialize(file, out var usb))
-            {
-                file.Dispose();
-                throw new XKeysException("Couldn't talk to the X-keys. " + WinUsbHelp);
-            }
-            uint timeout = 3000;
+            var timeout = TransferTimeoutMs;
             WinUsb_SetPipePolicy(usb, 0x00, PipeTransferTimeout, sizeof(uint), ref timeout);
             return new Connection(file, usb);
         }
 
-        public byte[] ReadGeneral() => Receive(0x03, 0, 7) is { Length: 7 } general ? general : throw new XKeysException("The X-keys didn't answer. Check it's plugged in with its switch up.");
+        public byte[] ReadGeneral() => Receive(RequestReadSettings, 0, SettingsLength) is { Length: SettingsLength } general ? general : throw new XKeysException("The X-keys didn't answer. Check it's plugged in with its switch up.");
 
-        public Dictionary<int, byte[]> ReadKeys()
+        public Dictionary<int, byte[]> ReadKeys(int layer)
         {
-            SelectLayer1();
+            SelectLayer(layer);
             var keys = new Dictionary<int, byte[]>();
             foreach (var id in XKeysLayout.KeyIds)
             {
-                var data = Receive(0x05, (ushort)id, 0x800);
+                var data = Receive(RequestReadKey, (ushort)id, MaxKeyLength);
                 if (data.Length >= 5)
                 {
                     var length = 5 + ((data[2] << 8) | data[3]) + data[4];
@@ -140,23 +169,25 @@ public static class XKeysProgrammer
             return keys;
         }
 
-        public void SelectLayer1()
+        /// <summary>Points the key reads and writes that follow at layer 1 or 2.</summary>
+        public void SelectLayer(int layer)
         {
-            Send(0x02, [0x02]);
-            Thread.Sleep(30);
+            Send(RequestSelectLayer, [layer == 2 ? Layer2 : Layer1]);
+            Thread.Sleep(LayerSettleMs);
         }
 
         public void Send(byte request, byte[] data)
         {
-            if (request is not (0x02 or 0x06 or 0x08)) throw new InvalidOperationException($"Request {request:X2} isn't one ClaudFlight sends.");
-            var setup = new SetupPacket { RequestType = 0x42, Request = request, Length = (ushort)data.Length };
+            if (request is not (RequestSelectLayer or RequestWriteKey or RequestClear)) throw new InvalidOperationException($"Request {request:X2} isn't one ClaudFlight sends.");
+            var setup = new SetupPacket { RequestType = VendorToPad, Request = request, Length = (ushort)data.Length };
             if (!WinUsb_ControlTransfer(_usb, setup, data, data.Length, out _, IntPtr.Zero))
                 throw new XKeysException($"The X-keys didn't take the update ({new Win32Exception(Marshal.GetLastWin32Error()).Message}). Check it's plugged in with its switch up.");
         }
 
         private byte[] Receive(byte request, ushort value, ushort length)
         {
-            var setup = new SetupPacket { RequestType = 0xC2, Request = request, Value = value, Length = length };
+            if (request is not (RequestReadSettings or RequestReadKey)) throw new InvalidOperationException($"Request {request:X2} isn't one ClaudFlight sends.");
+            var setup = new SetupPacket { RequestType = VendorFromPad, Request = request, Value = value, Length = length };
             var buffer = new byte[length];
             if (!WinUsb_ControlTransfer(_usb, setup, buffer, length, out var got, IntPtr.Zero))
                 throw new XKeysException($"Couldn't read the X-keys ({new Win32Exception(Marshal.GetLastWin32Error()).Message}). Check it's plugged in with its switch up.");
@@ -171,37 +202,4 @@ public static class XKeysProgrammer
     }
 
     private const string WinUsbHelp = "Programming mode needs Windows' WinUSB driver: with the switch up, open Device Manager, right-click the X-keys, choose Update driver > Browse my computer > Let me pick > Universal Serial Bus devices > WinUsb Device.";
-
-    private const uint GenericRead = 0x80000000;
-    private const uint GenericWrite = 0x40000000;
-    private const uint FileShareRead = 1;
-    private const uint FileShareWrite = 2;
-    private const uint OpenExisting = 3;
-    private const uint FileFlagOverlapped = 0x40000000;
-    private const uint PipeTransferTimeout = 0x03;
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    private struct SetupPacket
-    {
-        public byte RequestType;
-        public byte Request;
-        public ushort Value;
-        public ushort Index;
-        public ushort Length;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
-
-    [DllImport("winusb.dll", SetLastError = true)]
-    private static extern bool WinUsb_Initialize(SafeFileHandle device, out IntPtr usb);
-
-    [DllImport("winusb.dll", SetLastError = true)]
-    private static extern bool WinUsb_Free(IntPtr usb);
-
-    [DllImport("winusb.dll", SetLastError = true)]
-    private static extern bool WinUsb_SetPipePolicy(IntPtr usb, byte pipe, uint policy, uint length, ref uint value);
-
-    [DllImport("winusb.dll", SetLastError = true)]
-    private static extern bool WinUsb_ControlTransfer(IntPtr usb, SetupPacket setup, byte[] buffer, int length, out int transferred, IntPtr overlapped);
 }

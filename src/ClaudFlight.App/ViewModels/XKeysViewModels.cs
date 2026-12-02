@@ -29,11 +29,10 @@ public sealed class XKeysKeyViewModel(XKeysKeySetting setting) : ObservableBase
         set => SetField(ref _isSelected, value);
     }
 
-    /// <summary>Re-checks the setting after it changed.</summary>
-    public void Refresh()
+    /// <summary>Re-checks the setting after it (or another key's) changed: all is every key on both layers.</summary>
+    public void Refresh(IReadOnlyList<XKeysKeySetting> all)
     {
-        XKeysLayout.Encode(Setting, out var error);
-        Error = error;
+        Error = XKeysLayout.Problem(Setting, all);
         Raise(nameof(Summary));
     }
 }

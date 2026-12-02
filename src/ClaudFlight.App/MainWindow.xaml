@@ -70,7 +70,7 @@
                 <Button Content="Refresh Devices" Click="RefreshDevices_Click" Padding="8,2" />
                 <CheckBox x:Name="KeyboardInjectionToggle" Content="Keyboard keys on" VerticalAlignment="Center" FontWeight="Bold" Margin="16,0,0,0"
                           Checked="KeyboardInjectionToggle_Changed" Unchecked="KeyboardInjectionToggle_Changed"
-                          ToolTip="Lets mappings that send keyboard keys actually press them. Starts OFF every launch, on purpose: simulating real keyboard input is something some anti-cheat software flags, so only turn it on for games where that's fine. Also in the tray icon's menu." />
+                          ToolTip="Lets mappings that send keyboard keys actually press them. Starts OFF every launch, on purpose: simulating real keyboard input is something some anti-cheat software flags, so only turn it on for games where that's fine. A game running as administrator only gets keys from ClaudFlight if ClaudFlight runs as administrator too. Also in the tray icon's menu." />
                 <CheckBox x:Name="StartWithWindowsCheck" Content="Start with Windows" VerticalAlignment="Center" Margin="16,0,0,0"
                           Checked="StartWithWindows_Changed" Unchecked="StartWithWindows_Changed" />
                 <TextBlock x:Name="ModeStatusText" VerticalAlignment="Center" Margin="16,0,0,0" FontWeight="SemiBold" Foreground="#1565C0" Visibility="Collapsed"
@@ -779,10 +779,23 @@
                                         ToolTip="Replace every key on the pad with the keys below, then read them back to check (switch up). What the pad had is saved to a backup first." />
                                 <Button Content="Original keys" Click="XKeysOriginal_Click" Padding="8,2" Margin="0,0,6,0"
                                         ToolTip="Set the keys below to what the pad came with: each key types its label, e.g. A1 types a1. (Write to pad to put them on it.)" />
-                                <Button Content="Load backup..." Click="XKeysLoadBackup_Click" Padding="8,2"
+                                <Button Content="Game-safe keys" Click="XKeysGameSafe_Click" Padding="8,2" Margin="0,0,6,0"
+                                        ToolTip="Set every key to its own Ctrl+Alt+Shift combination that games don't use (A1 = Ctrl+Alt+Shift+F1, and so on), so the keys do nothing in games and can be mapped in ClaudFlight. (Write to pad to put them on it.)" />
+                                <Button Content="Load backup..." Click="XKeysLoadBackup_Click" Padding="8,2" Margin="0,0,6,0"
                                         ToolTip="Set the keys below from a backup made before an earlier write. (Write to pad to put them on it.)" />
+                                <Button Content="Open backup folder" Click="XKeysOpenBackups_Click" Padding="8,2"
+                                        ToolTip="Show the folder where ClaudFlight saves what the pad had before each write." />
                             </WrapPanel>
                             <TextBlock x:Name="XKeysProgressText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="Gray" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom" BorderBrush="#CCCCCC" BorderThickness="0,1,0,0" Padding="8" Background="#F7F7F7">
+                        <StackPanel>
+                            <TextBlock Text="Using the pad (switch down)" FontWeight="Bold" />
+                            <TextBlock x:Name="XKeysDirectText" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock x:Name="XKeysReadoutText" Margin="0,6,0,0" TextWrapping="Wrap" FontWeight="SemiBold"
+                                       Text="Press a key on the pad (switch down) to see what it sends." />
                         </StackPanel>
                     </Border>
 
@@ -796,6 +809,14 @@
                             <RadioButton x:Name="XKeysTypeRadio" Content="Type a sequence" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
                             <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
                                        Text="Typed once when the X-key is pressed: steps separated by commas, keys pressed together joined with +, e.g. Ctrl+L, wait 200, Enter." />
+                            <StackPanel x:Name="XKeysLayerKeyChoices">
+                                <RadioButton x:Name="XKeysShiftRadio" Content="Layer 2 while held" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                                <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                           Text="While this key is held, the other keys send what they're set to on layer 2. It sends nothing itself." />
+                                <RadioButton x:Name="XKeysToggleRadio" Content="Layer 2 on/off" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                                <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                           Text="Each press switches the other keys between layer 1 and layer 2." />
+                            </StackPanel>
                             <TextBox x:Name="XKeysTextBox" TextChanged="XKeysText_Changed" Margin="0,4,0,0" Padding="2"
                                      AutomationProperties.Name="Keys to send" />
                             <TextBlock x:Name="XKeysErrorText" Foreground="#C62828" TextWrapping="Wrap" Margin="0,4,0,0" />
@@ -807,6 +828,12 @@
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                         <StackPanel Margin="12">
+                            <WrapPanel Margin="3,0,0,8">
+                                <RadioButton x:Name="XKeysLayer1Radio" Content="Layer 1" GroupName="XKeysLayer" IsChecked="True" Checked="XKeysLayer_Checked" Margin="0,0,16,0"
+                                             ToolTip="What the keys send normally." />
+                                <RadioButton x:Name="XKeysLayer2Radio" Content="Layer 2" GroupName="XKeysLayer" Checked="XKeysLayer_Checked"
+                                             ToolTip="What the keys send while a layer key (set on layer 1) has switched to layer 2." />
+                            </WrapPanel>
                             <ItemsControl ItemsSource="{Binding XKeysKeys}" HorizontalAlignment="Left">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -844,7 +871,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="3,8,0,0" MaxWidth="620" HorizontalAlignment="Left"
-                                       Text="Rows A-E, columns 1-4, named after the keys the pad came with (A1 typed a1). Click a key to change it." />
+                                       Text="Rows A-E, columns 1-4, named after the keys the pad came with (A1 typed a1). Click a key to change it. Layer 2 is only used if a key on layer 1 is set to switch layers." />
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>

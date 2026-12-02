@@ -18,6 +18,12 @@ public enum XKeysAction
 
     /// <summary>Something ClaudFlight can't show as keys (e.g. set up in P.I.'s own software): kept as is.</summary>
     Raw,
+
+    /// <summary>Layer 1 only: the other keys send their layer-2 setting while this one is held.</summary>
+    ShiftLayer,
+
+    /// <summary>Layer 1 only: each press switches the other keys between layer 1 and layer 2.</summary>
+    ToggleLayer,
 }
 
 /// <summary>What one X-key is set to send. Text is in KeySequenceText's form ("Ctrl+F",
@@ -25,18 +31,24 @@ public enum XKeysAction
 public sealed class XKeysKeySetting
 {
     public int Id { get; set; }
+
+    /// <summary>1, or 2 for what the key sends while a layer key has switched to layer 2.</summary>
+    public int Layer { get; set; } = 1;
+
     public XKeysAction Action { get; set; }
     public string Text { get; set; } = "";
 
     /// <summary>Raw only: the bytes stored after the key's id (flags, counts, codes), as hex.</summary>
     public string? RawHex { get; set; }
 
-    public XKeysKeySetting Copy() => new() { Id = Id, Action = Action, Text = Text, RawHex = RawHex };
+    public XKeysKeySetting Copy() => new() { Id = Id, Layer = Layer, Action = Action, Text = Text, RawHex = RawHex };
 }
 
 /// <summary>The 20-key X-keys' keys and how each one's setting is stored on the pad: a key's data
 /// is [id, flags, press-length (2 bytes, high first), release-length, codes...], where the codes
-/// are sent in order when the key goes down (press part) and when it comes up (release part).</summary>
+/// are sent in order when the key goes down (press part) and when it comes up (release part).
+/// A layer key is just [id, flags, FF]: flag 02 shifts to layer 2 while held, 04 toggles it.
+/// Each key has a layer-2 setting too, used while a layer key has switched to layer 2.</summary>
 public static class XKeysLayout
 {
     /// <summary>Key ids in label order A1, B1 ... E1, A2 ... E4: each column of five is 8 ids apart.</summary>
@@ -52,15 +64,87 @@ public static class XKeysLayout
 
     public static int Column(int id) => id >> 3;
 
-    public static List<XKeysKeySetting> Empty() => KeyIds.Select(id => new XKeysKeySetting { Id = id }).ToList();
+    /// <summary>Flag on a key's data: shifts to layer 2 while the key is held.</summary>
+    private const byte ShiftLayerFlag = 0x02;
 
-    /// <summary>What the pad came with: each key types its own label, e.g. "a1".</summary>
-    public static List<XKeysKeySetting> Original() => KeyIds.Select(id => new XKeysKeySetting
+    /// <summary>Flag on a key's data: switches between the layers on each press.</summary>
+    private const byte ToggleLayerFlag = 0x04;
+
+    /// <summary>Flag the pad sets by itself on a layer-1 key that has something on layer 2 (seen
+    /// on a real pad; not in P.I.'s documents). Ignored when reading and checking keys.</summary>
+    public const byte HasLayer2Flag = 0x08;
+
+    /// <summary>True for stored data that's a layer key ([id, flag, FF]). The pad keeps these
+    /// somewhere its key reads don't reach: they read back as blank (P.I.'s own software doesn't
+    /// check them after writing either).</summary>
+    public static bool IsLayerKeyData(byte[] payload) => payload.Length == 3 && payload[1] is ShiftLayerFlag or ToggleLayerFlag && payload[2] == 0xFF;
+
+    /// <summary>Whether what the pad gave back for a key is what was written to it.</summary>
+    public static bool ReadsBackAs(byte[] written, byte[] read) =>
+        written.Length == read.Length && written.Length >= 2 && written[0] == read[0]
+        && (written[1] & ~HasLayer2Flag) == (read[1] & ~HasLayer2Flag)
+        && written.AsSpan(2).SequenceEqual(read.AsSpan(2));
+
+    /// <summary>Every key on both layers, layer 1 first, each in KeyIds order (see Index).</summary>
+    public static List<XKeysKeySetting> Empty() =>
+        [.. KeyIds.Select(id => new XKeysKeySetting { Id = id }), .. KeyIds.Select(id => new XKeysKeySetting { Id = id, Layer = 2 })];
+
+    /// <summary>Where a key sits in the lists Empty, Original and ParseBackup return.</summary>
+    public static int Index(int id, int layer) => (layer - 1) * KeyIds.Count + IndexOfId(id);
+
+    private static int IndexOfId(int id)
     {
-        Id = id,
-        Action = XKeysAction.Type,
-        Text = $"{(char)('A' + Row(id))}, {Column(id) + 1}",
-    }).ToList();
+        for (var i = 0; i < KeyIds.Count; i++) if (KeyIds[i] == id) return i;
+        throw new ArgumentOutOfRangeException(nameof(id));
+    }
+
+    /// <summary>What the pad came with: each key types its own label, e.g. "a1"; layer 2 is blank.</summary>
+    public static List<XKeysKeySetting> Original()
+    {
+        var keys = Empty();
+        foreach (var id in KeyIds)
+            keys[Index(id, 1)] = new XKeysKeySetting { Id = id, Action = XKeysAction.Type, Text = $"{(char)('A' + Row(id))}, {Column(id) + 1}" };
+        return keys;
+    }
+
+    /// <summary>Keys with Ctrl+Alt+Shift that games and Windows leave alone, for GameSafe. Left out
+    /// on purpose: F4 (Alt+F4 closes windows), F10 (menus), Delete (Ctrl+Alt+Delete), the arrows
+    /// (some graphics drivers rotate the screen on Ctrl+Alt+arrow), the numpad digits (Windows turns
+    /// Shift+Numpad 1 into End), and letters, digits and punctuation (Ctrl+Alt is AltGr on many
+    /// layouts, so they'd type characters).</summary>
+    private static readonly string[] GameSafeKeys =
+    [
+        "F1", "F2", "F3", "F5", "F6", "F7", "F8", "F9", "F11", "F12",
+        "Insert", "Home", "Page Up", "End", "Page Down", "Scroll Lock",
+        "Numpad /", "Numpad *", "Numpad -", "Numpad Plus",
+    ];
+
+    /// <summary>Every layer-1 key holds its own Ctrl+Alt+Shift combination that games don't use, so
+    /// the pad's keys can be mapped in ClaudFlight without doing anything in the game. In label
+    /// order: A1 is F1, A2 is F2 and so on. Layer 2 is blank.</summary>
+    public static List<XKeysKeySetting> GameSafe()
+    {
+        var keys = Empty();
+        var ids = KeyIds.OrderBy(Row).ThenBy(Column).ToList();
+        for (var i = 0; i < ids.Count; i++)
+            keys[Index(ids[i], 1)] = new XKeysKeySetting { Id = ids[i], Action = XKeysAction.Hold, Text = $"Ctrl+Alt+Shift+{GameSafeKeys[i]}" };
+        return keys;
+    }
+
+    /// <summary>True for a key that switches layers rather than sending keys.</summary>
+    public static bool IsLayerKey(XKeysKeySetting key) => key.Action is XKeysAction.ShiftLayer or XKeysAction.ToggleLayer;
+
+    /// <summary>Why a key can't be written as it is, or null. Like Encode, but also checks the
+    /// layer-2 setting of a key that is a layer key on layer 1 (the pad keeps nothing for it).</summary>
+    public static string? Problem(XKeysKeySetting key, IReadOnlyList<XKeysKeySetting> all)
+    {
+        Encode(key, out var error);
+        if (error is not null) return error;
+        if (key.Layer == 2 && key.Action != XKeysAction.Nothing
+            && all.FirstOrDefault(k => k.Layer == 1 && k.Id == key.Id) is { } onLayer1 && IsLayerKey(onLayer1))
+            return $"{Label(key.Id)} switches layers on layer 1, so it can't send anything on layer 2. Set it to Nothing here.";
+        return null;
+    }
 
     /// <summary>The bytes to store for a key ([id, ...]), an empty array for a key that sends
     /// nothing, or null with error saying what's wrong.</summary>
@@ -71,6 +155,10 @@ public static class XKeysLayout
         {
             case XKeysAction.Nothing:
                 return [];
+
+            case XKeysAction.ShiftLayer or XKeysAction.ToggleLayer:
+                if (key.Layer != 1) { error = "Only layer-1 keys can switch layers."; return null; }
+                return [(byte)key.Id, key.Action == XKeysAction.ShiftLayer ? ShiftLayerFlag : ToggleLayerFlag, 0xFF];
 
             case XKeysAction.Raw:
                 var raw = ParseHex(key.RawHex ?? "");
@@ -130,22 +218,30 @@ public static class XKeysLayout
 
     /// <summary>Reads a key's stored bytes ([id, ...], or empty for a key with nothing on it) back
     /// into a setting: Hold or Type when the codes are plain keys, Raw (kept byte for byte) otherwise.</summary>
-    public static XKeysKeySetting Decode(int id, byte[] payload)
+    public static XKeysKeySetting Decode(int id, byte[] payload, int layer = 1)
     {
-        if (payload.Length == 0) return new XKeysKeySetting { Id = id };
-        var raw = new XKeysKeySetting { Id = id, Action = XKeysAction.Raw, RawHex = Hex(payload.AsSpan(1)) };
+        if (payload.Length == 0) return new XKeysKeySetting { Id = id, Layer = layer };
+        if (layer == 1 && payload.Length == 3 && payload[2] == 0xFF && payload[1] is ShiftLayerFlag or ToggleLayerFlag)
+            return new XKeysKeySetting { Id = id, Action = payload[1] == ShiftLayerFlag ? XKeysAction.ShiftLayer : XKeysAction.ToggleLayer };
+
+        // The pad sets HasLayer2Flag itself on a layer-1 key with something on layer 2; it isn't
+        // part of the key's own setting, so it's left out of what's kept and written back.
+        var kept = payload[1..];
+        if (layer == 1 && kept.Length > 0) kept[0] = (byte)(kept[0] & ~HasLayer2Flag);
+        var raw = new XKeysKeySetting { Id = id, Layer = layer, Action = XKeysAction.Raw, RawHex = Hex(kept) };
         if (payload.Length < 5 || CheckLengths(payload) is not null) return raw;
 
         var pressLength = (payload[2] << 8) | payload[3];
         var press = payload.AsSpan(5, pressLength).ToArray();
         var release = payload.AsSpan(5 + pressLength).ToArray();
-        if (press.Length == 0 && release.Length == 0) return new XKeysKeySetting { Id = id };
-        if (payload[1] != 0) return raw; // flags (repeat, layer shift, light) - leave them be
+        if (press.Length == 0 && release.Length == 0) return new XKeysKeySetting { Id = id, Layer = layer };
+        var flags = layer == 1 ? payload[1] & ~HasLayer2Flag : payload[1];
+        if (flags != 0) return raw; // flags (repeat, light) - leave them be
 
         if (TryDecodeHold(press, release) is { } held)
-            return new XKeysKeySetting { Id = id, Action = XKeysAction.Hold, Text = KeySequenceText.Format([held]) };
+            return new XKeysKeySetting { Id = id, Layer = layer, Action = XKeysAction.Hold, Text = KeySequenceText.Format([held]) };
         if (release.Length == 0 && TryDecodeSequence(press) is { } steps)
-            return new XKeysKeySetting { Id = id, Action = XKeysAction.Type, Text = KeySequenceText.Format(steps) };
+            return new XKeysKeySetting { Id = id, Layer = layer, Action = XKeysAction.Type, Text = KeySequenceText.Format(steps) };
         return raw;
     }
 
@@ -155,18 +251,23 @@ public static class XKeysLayout
         XKeysAction.Hold => $"Hold {key.Text}",
         XKeysAction.Type => $"Type {key.Text}",
         XKeysAction.Raw => "Other (kept as is)",
+        XKeysAction.ShiftLayer => "Layer 2 while held",
+        XKeysAction.ToggleLayer => "Layer 2 on/off",
         _ => "Nothing",
     };
 
     /// <summary>A pad's contents as text, one key per line, for backups.</summary>
-    public static string FormatBackup(byte[] general, IReadOnlyDictionary<int, byte[]> keys)
+    public static string FormatBackup(byte[] general, IReadOnlyDictionary<int, byte[]> layer1, IReadOnlyDictionary<int, byte[]> layer2)
     {
         var text = new StringBuilder();
         text.AppendLine("X-keys backup (ClaudFlight)");
         text.AppendLine($"G {{{Hex(general)}}}");
-        text.AppendLine("L1");
-        foreach (var id in KeyIds)
-            text.AppendLine(keys.TryGetValue(id, out var data) && data.Length > 0 ? $"{id:X2} {{{Hex(data.AsSpan(1))}}}" : $"{id:X2} {{}}");
+        foreach (var (name, keys) in new[] { ("L1", layer1), ("L2", layer2) })
+        {
+            text.AppendLine(name);
+            foreach (var id in KeyIds)
+                text.AppendLine(keys.TryGetValue(id, out var data) && data.Length > 0 ? $"{id:X2} {{{Hex(data.AsSpan(1))}}}" : $"{id:X2} {{}}");
+        }
         return text.ToString();
     }
 
@@ -175,19 +276,19 @@ public static class XKeysLayout
     {
         var result = Empty();
         var found = false;
-        var inLayer1 = false;
+        var layer = 0;
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.Trim();
-            if (line is "L1" or "L2") { inLayer1 = line == "L1"; continue; }
-            if (!inLayer1 || line.Length < 4) continue;
+            if (line is "L1" or "L2") { layer = line == "L1" ? 1 : 2; continue; }
+            if (layer == 0 || line.Length < 4) continue;
             var open = line.IndexOf('{');
             var close = line.IndexOf('}');
             if (open < 0 || close < open) continue;
             if (!int.TryParse(line[..2], NumberStyles.HexNumber, null, out var id) || !KeyIds.Contains(id)) continue;
             var body = ParseHex(line[(open + 1)..close]);
             if (body is null) return null;
-            result[KeyIds.ToList().IndexOf(id)] = Decode(id, body.Length == 0 ? [] : [(byte)id, .. body]);
+            result[Index(id, layer)] = Decode(id, body.Length == 0 ? [] : [(byte)id, .. body], layer);
             found = true;
         }
         return found ? result : null;
