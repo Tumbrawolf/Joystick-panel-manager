@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
-using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -17,6 +16,7 @@ using ClaudFlight.Core.Profiles;
 using ClaudFlight.Core.RawInput;
 using ClaudFlight.Core.StreamDock;
 using ClaudFlight.Core.VJoy;
+using Microsoft.Win32;
 
 namespace ClaudFlight.App;
 
@@ -761,7 +761,8 @@ public partial class MainWindow : Window
 
     private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)
     {
-        Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        // Only ever hand web pages to the browser: anything else would be run by Windows.
+        if (e.Uri.Scheme == Uri.UriSchemeHttps) Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
         e.Handled = true;
     }
 
@@ -858,7 +859,7 @@ public partial class MainWindow : Window
         {
             imported = _profileStore.LoadFromFile(dialog.FileName);
         }
-        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             MessageBox.Show(this, $"Couldn't import that file:\n{ex.Message}", "Import device", MessageBoxButton.OK, MessageBoxImage.Error);
             return;

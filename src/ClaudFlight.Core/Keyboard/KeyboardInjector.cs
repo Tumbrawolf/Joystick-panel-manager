@@ -87,7 +87,8 @@ internal static class KeyboardInjector
                 scan = (ushort)(code & 0xFF);
                 extended = KeyEventFExtendedKey;
                 break;
-            // 0xE100 (Pause): no scan code, see above.
+            default:
+                break; // 0xE100 (Pause): no scan code, see above.
         }
         var input = new Input
         {

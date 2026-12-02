@@ -76,6 +76,38 @@ public sealed class SafetyTests : IDisposable
     }
 
     [Fact]
+    public void Only_small_JPEG_key_pictures_survive_loading()
+    {
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+        var profile = new Profile
+        {
+            Name = "Pictures",
+            ButtonImages =
+            [
+                new ButtonImageEntry { DeviceGuid = Guid.NewGuid(), ButtonIndex = 0, Jpeg = jpeg, PressedJpeg = [1, 2, 3, 4, 5] },
+                new ButtonImageEntry { DeviceGuid = Guid.NewGuid(), ButtonIndex = 1, Jpeg = [0x4D, 0x5A, 0x90, 0x00] },
+                new ButtonImageEntry { DeviceGuid = Guid.NewGuid(), ButtonIndex = 2, Jpeg = [0xFF, 0xD8, 0xFF, .. new byte[ProfileStore.MaxKeyPictureBytes]] },
+            ],
+        };
+
+        ProfileStore.Repair(profile);
+
+        var kept = Assert.Single(profile.ButtonImages);
+        Assert.Equal(jpeg, kept.Jpeg);
+        Assert.Null(kept.PressedJpeg);
+    }
+
+    [Fact]
+    public void A_profile_file_too_big_to_be_real_is_refused_without_reading_it()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "huge.json");
+        using (var file = File.Create(path)) file.SetLength(ProfileStore.MaxProfileFileBytes + 1);
+
+        Assert.Throws<InvalidDataException>(() => new ProfileStore(_dir).LoadFromFile(path));
+    }
+
+    [Fact]
     public void A_damaged_settings_file_is_kept_and_reported()
     {
         Directory.CreateDirectory(_dir);

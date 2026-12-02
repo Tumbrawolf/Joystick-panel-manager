@@ -181,6 +181,8 @@ public sealed class ProfileStore
     /// backup from anywhere on disk.</summary>
     public Profile LoadFromFile(string path)
     {
+        if (new FileInfo(path).Length > MaxProfileFileBytes)
+            throw new InvalidDataException($"'{path}' is too big to be a profile (over {MaxProfileFileBytes / (1024 * 1024)} MB).");
         var json = File.ReadAllText(path);
         return Parse(json, $"'{path}' could not be parsed as a profile.");
     }
@@ -220,7 +222,15 @@ public sealed class ProfileStore
         profile.KnownRawInputDeviceGuids ??= [];
         profile.RawInputLearnedKeys = Clean(profile.RawInputLearnedKeys);
         profile.AxisModes = Clean(profile.AxisModes);
+        // Key pictures go to the panel byte for byte, so only keep ones that are small JPEGs like
+        // the ones ClaudFlight makes - not whatever a shared file happens to hold.
         profile.ButtonImages = Clean(profile.ButtonImages);
+        foreach (var image in profile.ButtonImages)
+        {
+            if (!IsKeyPicture(image.Jpeg)) image.Jpeg = null;
+            if (!IsKeyPicture(image.PressedJpeg)) image.PressedJpeg = null;
+        }
+        profile.ButtonImages.RemoveAll(i => i.Jpeg is null && i.PressedJpeg is null);
         profile.LayoutPages = Clean(profile.LayoutPages);
         foreach (var page in profile.LayoutPages)
         {
@@ -234,6 +244,15 @@ public sealed class ProfileStore
     }
 
     private static List<T> Clean<T>(List<T>? list) where T : class => list is null ? [] : list.Where(item => item is not null).ToList();
+
+    /// <summary>The most a key picture may take. ClaudFlight's own are a few kilobytes.</summary>
+    public const int MaxKeyPictureBytes = 128 * 1024;
+
+    /// <summary>The most a profile file may take before it's refused rather than read.</summary>
+    public const long MaxProfileFileBytes = 64L * 1024 * 1024;
+
+    private static bool IsKeyPicture(byte[]? jpeg) =>
+        jpeg is { Length: > 3 and <= MaxKeyPictureBytes } && jpeg[0] == 0xFF && jpeg[1] == 0xD8 && jpeg[2] == 0xFF;
 
     /// <summary>Saves a profile to an arbitrary file path (as opposed to Save(profile), which only
     /// writes inside ProfilesDirectory) - for exporting a profile to share or back up.</summary>

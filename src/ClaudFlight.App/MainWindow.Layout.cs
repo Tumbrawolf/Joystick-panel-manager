@@ -106,7 +106,9 @@ public partial class MainWindow
 
         LayoutHintText.Text =
             !hasPage ? "Click \"New page\" to start a layout, then \"Set background...\" to load a picture of your controls."
-            : _layoutPage!.Background is null && LayoutItems.Count == 0 ? "Click \"Set background...\" (or drop a picture file here) to load a picture of your controls, then tick \"Edit layout\" and drag controls onto it."
+            : _layoutPage!.Background is null && LayoutItems.Count == 0
+                ? "Click \"Set background...\" (or drop a picture file here) to load a picture of your controls, "
+                  + "then tick \"Edit layout\" and drag controls onto it."
             : LayoutItems.Count == 0 && !_isLayoutEditing ? "Tick \"Edit layout\" to place controls on the picture."
             : "";
 
@@ -449,11 +451,20 @@ public partial class MainWindow
         SetLayoutBackground(dialog.FileName);
     }
 
+    private const long MaxBackgroundBytes = 20L * 1024 * 1024;
+
     private void SetLayoutBackground(string path)
     {
         byte[] bytes;
         try
         {
+            // Pictures are stored inside the profile, so keep them to a sensible size.
+            if (new FileInfo(path).Length > MaxBackgroundBytes)
+            {
+                MessageBox.Show(this, $"That file is too big for a background (over {MaxBackgroundBytes / (1024 * 1024)} MB). Save it smaller and try again.",
+                    "Set background", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
             bytes = File.ReadAllBytes(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

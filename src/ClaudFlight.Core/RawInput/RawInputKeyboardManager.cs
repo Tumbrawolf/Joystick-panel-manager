@@ -277,11 +277,12 @@ public sealed class RawInputKeyboardManager : IDisposable
         try
         {
             var written = RawInputNative.GetRawInputData(hRawInput, RawInputNative.RidInput, buffer, ref size, headerSize);
-            if (written != size) return;
+            if (written != size || size < headerSize) return;
 
+            // Only read a message as a keyboard or mouse one when Windows handed over enough bytes for it.
             var header = Marshal.PtrToStructure<RawInputHeader>(buffer);
-            if (header.Type == RawInputNative.RimTypeKeyboard) HandleKeyboardMessage(header, buffer);
-            else if (header.Type == RawInputNative.RimTypeMouse) HandleMouseMessage(header, buffer);
+            if (header.Type == RawInputNative.RimTypeKeyboard && size >= Marshal.SizeOf<RawInputKeyboardMessage>()) HandleKeyboardMessage(header, buffer);
+            else if (header.Type == RawInputNative.RimTypeMouse && size >= Marshal.SizeOf<RawInputMouseMessage>()) HandleMouseMessage(header, buffer);
         }
         finally
         {

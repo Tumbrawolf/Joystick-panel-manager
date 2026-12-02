@@ -307,7 +307,8 @@ public partial class MainWindow
         if (alreadyDone > 0) message += $"\n\n{alreadyDone} control(s) were already mapped to vJoy and were left as they are.";
         if (skipped > 0)
         {
-            message += $"\n\n{skipped} control(s) were skipped because vJoy device {vjoyId} has no free slot left for them. Give it more axes/buttons/hats in Configure vJoy (Start menu), then run this again.";
+            message += $"\n\n{skipped} control(s) were skipped because vJoy device {vjoyId} has no free slot left for them. "
+                + "Give it more axes/buttons/hats in Configure vJoy (Start menu), then run this again.";
         }
         message += "\n\nSee or change them on the Mappings tab.";
         MessageBox.Show(this, message, "Map all to vJoy", MessageBoxButton.OK, MessageBoxImage.Information);

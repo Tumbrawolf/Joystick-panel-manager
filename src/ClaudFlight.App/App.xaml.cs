@@ -9,6 +9,8 @@ public partial class App : Application
     private static readonly string CrashLogPath =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClaudFlight", "crash.log");
 
+    private const long MaxCrashLogBytes = 1024 * 1024;
+
     private bool _crashing;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -54,6 +56,9 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(CrashLogPath)!);
+            // Keep the log from growing forever: past 1 MB the old entries move to crash.old.log.
+            var log = new FileInfo(CrashLogPath);
+            if (log.Exists && log.Length > MaxCrashLogBytes) log.MoveTo(Path.ChangeExtension(CrashLogPath, ".old.log"), overwrite: true);
             File.AppendAllText(CrashLogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {exception}{Environment.NewLine}{Environment.NewLine}");
         }
         catch (Exception) { /* nowhere left to report it */ }

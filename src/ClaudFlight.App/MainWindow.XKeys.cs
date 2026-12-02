@@ -79,8 +79,11 @@ public partial class MainWindow
         // Nothing can stop Windows from passing an ordinary keyboard's keys to games, so the
         // advice is to give the pad keys that games ignore.
         XKeysDirectText.Text = state == XKeysPadState.KeyboardMode
-            ? "The pad is working as a keyboard (switch down), so its keys reach games as well as ClaudFlight. To use it only through ClaudFlight, click Game-safe keys and write them to the pad: each key then sends a Ctrl+Alt+Shift combination that games ignore, and you map it in ClaudFlight like any other keyboard key."
-            : "With the switch down, the pad works as a keyboard and its keys reach games too. Game-safe keys gives every key a Ctrl+Alt+Shift combination that games ignore, so you can map them in ClaudFlight instead.";
+            ? "The pad is working as a keyboard (switch down), so its keys reach games as well as ClaudFlight. "
+              + "To use it only through ClaudFlight, click Game-safe keys and write them to the pad: each key then sends a "
+              + "Ctrl+Alt+Shift combination that games ignore, and you map it in ClaudFlight like any other keyboard key."
+            : "With the switch down, the pad works as a keyboard and its keys reach games too. Game-safe keys gives every key "
+              + "a Ctrl+Alt+Shift combination that games ignore, so you can map them in ClaudFlight instead.";
     }
 
     /// <summary>Shows these settings (both layers) in the grid, keeping the selected key.</summary>
@@ -202,7 +205,9 @@ public partial class MainWindow
 
     private void XKeysOriginal_Click(object sender, RoutedEventArgs e)
     {
-        if (XKeysHaveAnySettings && MessageBox.Show(this, "Replace the keys here with the ones the pad came with (each key types its label, nothing on layer 2)? Nothing changes on the pad until you click Write to pad.",
+        if (XKeysHaveAnySettings && MessageBox.Show(this,
+                "Replace the keys here with the ones the pad came with (each key types its label, nothing on layer 2)? "
+                + "Nothing changes on the pad until you click Write to pad.",
                 "Original keys", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         LoadXKeys(XKeysLayout.Original());
         XKeysProgressText.Text = "Original keys set here. Click Write to pad to put them on the pad.";
@@ -210,7 +215,10 @@ public partial class MainWindow
 
     private void XKeysGameSafe_Click(object sender, RoutedEventArgs e)
     {
-        if (XKeysHaveAnySettings && MessageBox.Show(this, "Set every key to its own Ctrl+Alt+Shift combination that games don't use (A1 = Ctrl+Alt+Shift+F1, A2 = F2, ...; nothing on layer 2)? The keys then do nothing in games and can be mapped in ClaudFlight. Nothing changes on the pad until you click Write to pad.",
+        if (XKeysHaveAnySettings && MessageBox.Show(this,
+                "Set every key to its own Ctrl+Alt+Shift combination that games don't use (A1 = Ctrl+Alt+Shift+F1, A2 = F2, ...; "
+                + "nothing on layer 2)? The keys then do nothing in games and can be mapped in ClaudFlight. "
+                + "Nothing changes on the pad until you click Write to pad.",
                 "Game-safe keys", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         LoadXKeys(XKeysLayout.GameSafe());
         XKeysProgressText.Text = "Game-safe keys set here. Click Write to pad to put them on the pad, then map the keys in ClaudFlight. Check your game doesn't use any Ctrl+Alt+Shift combinations.";
@@ -242,7 +250,11 @@ public partial class MainWindow
             return;
         }
         LoadXKeys(keys);
-        XKeysProgressText.Text = $"Keys loaded from {Path.GetFileName(dialog.FileName)}. Click Write to pad to put them on the pad.";
+        // Keys kept "as is" can press anything, including the Windows key, and can't be shown here,
+        // so say so before they go on the pad.
+        var hidden = keys.Count(k => k.Action == XKeysAction.Raw);
+        XKeysProgressText.Text = $"Keys loaded from {Path.GetFileName(dialog.FileName)}. Click Write to pad to put them on the pad."
+            + (hidden == 0 ? "" : $" {hidden} key(s) are kept as is and can't be shown here - only write a backup you made yourself.");
     }
 
     private void XKeysOpenBackups_Click(object sender, RoutedEventArgs e)

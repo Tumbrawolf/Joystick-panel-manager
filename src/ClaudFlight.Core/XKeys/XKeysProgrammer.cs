@@ -126,7 +126,8 @@ public static class XKeysProgrammer
                 .Select(k => XKeysLayout.Label(k[0]) + (layer == 2 ? " (layer 2)" : "")));
         }
         if (wrong.Count > 0)
-            throw new XKeysException($"These keys didn't read back the way they were written: {string.Join(", ", wrong)}. The pad may be out of memory - try shorter sequences. Your old keys are saved in {backup}");
+            throw new XKeysException($"These keys didn't read back the way they were written: {string.Join(", ", wrong)}. "
+                + $"The pad may be out of memory - try shorter sequences. Your old keys are saved in {backup}");
         return backup;
     }
 
@@ -150,7 +151,10 @@ public static class XKeysProgrammer
             return new Connection(file, usb);
         }
 
-        public byte[] ReadGeneral() => Receive(RequestReadSettings, 0, SettingsLength) is { Length: SettingsLength } general ? general : throw new XKeysException("The X-keys didn't answer. Check it's plugged in with its switch up.");
+        public byte[] ReadGeneral() =>
+            Receive(RequestReadSettings, 0, SettingsLength) is { Length: SettingsLength } general
+                ? general
+                : throw new XKeysException("The X-keys didn't answer. Check it's plugged in with its switch up.");
 
         public Dictionary<int, byte[]> ReadKeys(int layer)
         {
@@ -201,5 +205,7 @@ public static class XKeysProgrammer
         }
     }
 
-    private const string WinUsbHelp = "Programming mode needs Windows' WinUSB driver: with the switch up, open Device Manager, right-click the X-keys, choose Update driver > Browse my computer > Let me pick > Universal Serial Bus devices > WinUsb Device.";
+    private const string WinUsbHelp =
+        "Programming mode needs Windows' WinUSB driver: with the switch up, open Device Manager, right-click the X-keys, "
+        + "choose Update driver > Browse my computer > Let me pick > Universal Serial Bus devices > WinUsb Device.";
 }

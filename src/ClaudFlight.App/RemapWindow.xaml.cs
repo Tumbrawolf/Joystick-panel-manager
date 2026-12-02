@@ -78,7 +78,8 @@ public partial class RemapWindow : Window
             (ControlKind.Axis, InputPart.Whole) => "The whole axis, passed straight through to a vJoy axis. To use either end of its travel as a button or key, use its + and − markers instead.",
             (_, InputPart.Up or InputPart.Right or InputPart.Down or InputPart.Left) => "One direction of the hat, acting as a button. Pushing it diagonally presses both neighbouring directions.",
             (_, InputPart.Positive or InputPart.Negative) => "One end of the axis's travel, acting as a button: it counts as pressed once the axis is pushed past the point below.",
-            (_, InputPart.Zone) => "Stretches of the axis's travel, each acting as a button while the axis is inside it - e.g. 0-5% for idle cut-off or 95-100% for afterburner. Add one output per zone.",
+            (_, InputPart.Zone) => "Stretches of the axis's travel, each acting as a button while the axis is inside it - "
+                + "e.g. 0-5% for idle cut-off or 95-100% for afterburner. Add one output per zone.",
             _ => "A button: it can press vJoy buttons and/or keyboard keys, or move a vJoy axis - as many as you like at once.",
         };
 

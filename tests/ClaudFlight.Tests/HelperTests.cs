@@ -80,7 +80,13 @@ public class ModelCopyTests
             Trigger = PressTrigger.LongPress,
             Shifted = true,
         };
-        var keys = new KeyBinding { Source = new InputRef(from, ControlKind.Button, 1), VirtualKeyCode = 0x47, Sequence = [new KeyStep { Keys = [0x47] }, new KeyStep { WaitMs = 30 }], TapOnRelease = true };
+        var keys = new KeyBinding
+        {
+            Source = new InputRef(from, ControlKind.Button, 1),
+            VirtualKeyCode = 0x47,
+            Sequence = [new KeyStep { Keys = [0x47] }, new KeyStep { WaitMs = 30 }],
+            TapOnRelease = true,
+        };
 
         var copy = ModelCopy.WithSourceDevice(binding, to);
         var keyCopy = ModelCopy.WithSourceDevice(keys, to);

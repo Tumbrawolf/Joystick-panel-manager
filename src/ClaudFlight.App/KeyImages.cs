@@ -14,6 +14,11 @@ internal static class KeyImages
     /// be read as an image.</summary>
     public static byte[] FromFile(string path, int size)
     {
+        using (var file = File.OpenRead(path))
+        {
+            if (!SizeIsSafe(file)) throw new InvalidDataException(TooBigMessage);
+        }
+
         var source = new BitmapImage();
         source.BeginInit();
         source.CacheOption = BitmapCacheOption.OnLoad; // read it all now so the file isn't kept open
@@ -132,6 +137,8 @@ internal static class KeyImages
     {
         try
         {
+            if (!SizeIsSafe(new MemoryStream(bytes))) return null;
+
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
@@ -144,5 +151,18 @@ internal static class KeyImages
         {
             return null;
         }
+    }
+
+    /// <summary>The most pixels a picture may have (8000 x 8000), so a small file that claims to be
+    /// huge can't make Windows try to unpack gigabytes and bring the app down.</summary>
+    private const long MaxPixels = 8000L * 8000;
+
+    public const string TooBigMessage = "That picture is too big (over 8000 x 8000 pixels). Make it smaller and try again.";
+
+    /// <summary>Reads only the picture's header and says whether its size is safe to unpack.</summary>
+    private static bool SizeIsSafe(Stream stream)
+    {
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None);
+        return decoder.Frames.Count > 0 && decoder.Frames.All(f => (long)f.PixelWidth * f.PixelHeight <= MaxPixels);
     }
 }
