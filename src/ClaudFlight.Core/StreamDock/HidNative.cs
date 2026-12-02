@@ -97,16 +97,21 @@ internal static class HidNative
     /// <summary>Device paths of every present HID interface on the system.</summary>
     public static List<string> EnumerateHidPaths()
     {
-        var paths = new List<string>();
         HidD_GetHidGuid(out var hidGuid);
+        return EnumerateInterfacePaths(hidGuid);
+    }
 
-        var set = SetupDiGetClassDevsW(ref hidGuid, IntPtr.Zero, IntPtr.Zero, DigcfPresent | DigcfDeviceInterface);
+    /// <summary>Device paths of every present interface of the given device interface class.</summary>
+    public static List<string> EnumerateInterfacePaths(Guid interfaceGuid)
+    {
+        var paths = new List<string>();
+        var set = SetupDiGetClassDevsW(ref interfaceGuid, IntPtr.Zero, IntPtr.Zero, DigcfPresent | DigcfDeviceInterface);
         if (set == IntPtr.Zero || set == new IntPtr(-1)) return paths;
 
         try
         {
             var data = new SpDeviceInterfaceData { CbSize = (uint)Marshal.SizeOf<SpDeviceInterfaceData>() };
-            for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref hidGuid, i, ref data); i++)
+            for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref interfaceGuid, i, ref data); i++)
             {
                 SetupDiGetDeviceInterfaceDetailW(set, ref data, IntPtr.Zero, 0, out var required, IntPtr.Zero);
                 if (required == 0) continue;

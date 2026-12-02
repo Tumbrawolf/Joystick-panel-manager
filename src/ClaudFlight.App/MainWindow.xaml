@@ -763,6 +763,92 @@
                     </GroupBox>
                 </Grid>
             </TabItem>
+
+            <!-- X-keys: program what each key of an original P.I. Engineering X-keys sends -->
+            <TabItem x:Name="XKeysTab" Header="X-keys">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1" Padding="8" Background="#F7F7F7">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap"
+                                       Text="Set what each key on a P.I. Engineering X-keys (20 keys) sends, then write it to the pad - it keeps it even when unplugged. To read or write, flip the switch on the pad up (the red light comes on); flip it back down to use the keys." />
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock x:Name="XKeysStatusText" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0" Text="Checking for the X-keys..." />
+                                <Button x:Name="XKeysReadButton" Content="Read from pad" Click="XKeysRead_Click" Padding="8,2" Margin="0,0,6,0"
+                                        ToolTip="Load what's stored on the pad into the keys below (switch up)." />
+                                <Button x:Name="XKeysWriteButton" Content="Write to pad" Click="XKeysWrite_Click" Padding="8,2" Margin="0,0,16,0" FontWeight="Bold"
+                                        ToolTip="Replace every key on the pad with the keys below, then read them back to check (switch up). What the pad had is saved to a backup first." />
+                                <Button Content="Original keys" Click="XKeysOriginal_Click" Padding="8,2" Margin="0,0,6,0"
+                                        ToolTip="Set the keys below to what the pad came with: each key types its label, e.g. A1 types a1. (Write to pad to put them on it.)" />
+                                <Button Content="Load backup..." Click="XKeysLoadBackup_Click" Padding="8,2"
+                                        ToolTip="Set the keys below from a backup made before an earlier write. (Write to pad to put them on it.)" />
+                            </WrapPanel>
+                            <TextBlock x:Name="XKeysProgressText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="Gray" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border DockPanel.Dock="Right" Width="330" BorderBrush="#CCCCCC" BorderThickness="1,0,0,0" Padding="10">
+                        <StackPanel x:Name="XKeysEditor">
+                            <TextBlock x:Name="XKeysEditorTitle" FontWeight="Bold" FontSize="14" Margin="0,0,0,8" />
+                            <RadioButton x:Name="XKeysNothingRadio" Content="Nothing" GroupName="XKeysAction" Checked="XKeysAction_Checked" Margin="0,0,0,6" />
+                            <RadioButton x:Name="XKeysHoldRadio" Content="Hold a key" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                       Text="Held down for as long as the X-key is: one key or combination, e.g. F, Ctrl+F, Shift+Numpad 5. Best for games and ClaudFlight mappings." />
+                            <RadioButton x:Name="XKeysTypeRadio" Content="Type a sequence" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                       Text="Typed once when the X-key is pressed: steps separated by commas, keys pressed together joined with +, e.g. Ctrl+L, wait 200, Enter." />
+                            <TextBox x:Name="XKeysTextBox" TextChanged="XKeysText_Changed" Margin="0,4,0,0" Padding="2"
+                                     AutomationProperties.Name="Keys to send" />
+                            <TextBlock x:Name="XKeysErrorText" Foreground="#C62828" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock x:Name="XKeysRawText" TextWrapping="Wrap" Foreground="#B26A00" Margin="0,8,0,0" Visibility="Collapsed" />
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,12,0,0"
+                                       Text="The pad can send letters, numbers, F1-F12, the keypad, arrows and editing keys, Scroll Lock, Pause and Menu, with Ctrl, Shift and Alt - not F13-F24 or media keys." />
+                        </StackPanel>
+                    </Border>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                        <StackPanel Margin="12">
+                            <ItemsControl ItemsSource="{Binding XKeysKeys}" HorizontalAlignment="Left">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="4" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:XKeysKeyViewModel}">
+                                        <Button Click="XKeysKey_Click" Width="150" Height="62" Margin="3" Padding="4" HorizontalContentAlignment="Stretch"
+                                                ToolTip="{Binding Summary}" AutomationProperties.Name="{Binding Label}">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="#F2F2F2" />
+                                                    <Setter Property="BorderBrush" Value="#AAAAAA" />
+                                                    <Setter Property="BorderThickness" Value="1" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasError}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="#C62828" />
+                                                            <Setter Property="BorderThickness" Value="2" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background" Value="#D6E8FA" />
+                                                            <Setter Property="BorderBrush" Value="#1565C0" />
+                                                            <Setter Property="BorderThickness" Value="2" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Label}" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="32" FontSize="11" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="3,8,0,0" MaxWidth="620" HorizontalAlignment="Left"
+                                       Text="Rows A-E, columns 1-4, named after the keys the pad came with (A1 typed a1). Click a key to change it." />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

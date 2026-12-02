@@ -54,6 +54,10 @@ public static class KeyCatalog
         Add(0xDD, "] }");
         Add(0xDE, "' \"");
 
+        Add(0x91, "Scroll Lock");
+        Add(0x13, "Pause");
+        Add(0x5D, "Menu");
+
         Add(0xA0, "Left Shift");
         Add(0xA1, "Right Shift");
         Add(0xA2, "Left Ctrl");

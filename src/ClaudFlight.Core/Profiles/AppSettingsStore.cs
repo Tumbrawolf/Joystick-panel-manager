@@ -8,6 +8,10 @@ public sealed class AppSettings
 
     /// <summary>Profiles to switch to automatically while a given game is running.</summary>
     public List<GameProfileEntry> GameProfiles { get; set; } = [];
+
+    /// <summary>What each key of a P.I. Engineering X-keys is set to send (the X-keys tab), so
+    /// edits survive until they're written to the pad.</summary>
+    public List<ClaudFlight.Core.XKeys.XKeysKeySetting> XKeysKeys { get; set; } = [];
 }
 
 /// <summary>"While ProcessName (e.g. DCS.exe -&gt; "DCS") is running, use ProfileName."</summary>

@@ -14,7 +14,7 @@ public static partial class KeySequenceText
 
     private static readonly Dictionary<string, int> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Ctrl"] = 0xA2, ["Control"] = 0xA2, ["Shift"] = 0xA0, ["Alt"] = 0xA4,
+        ["Ctrl"] = 0xA2, ["Control"] = 0xA2, ["Shift"] = 0xA0, ["Alt"] = 0xA4, ["Apps"] = 0x5D,
         ["Esc"] = 0x1B, ["Return"] = 0x0D, ["Del"] = 0x2E, ["PgUp"] = 0x21, ["PgDn"] = 0x22,
         ["Up"] = 0x26, ["Down"] = 0x28, ["Left"] = 0x25, ["Right"] = 0x27,
         ["Plus"] = 0xBB, ["Comma"] = 0xBC, ["Numpad Plus"] = 0x6B,
