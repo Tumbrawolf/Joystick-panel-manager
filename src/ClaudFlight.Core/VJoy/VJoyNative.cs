@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace ClaudFlight.Core.VJoy;
 
@@ -17,6 +19,52 @@ public enum VJoyDeviceStatus
 internal static class VJoyNative
 {
     private const string Dll = "vJoyInterface";
+
+    // vJoy's installer (2.2 and later) leaves vJoyInterface.dll in its own folder, such as
+    // C:\Program Files\vJoy\x64, which isn't on Windows' DLL search path, and records that folder
+    // in its uninstall entry.
+    private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8E31F76F-74C3-47F1-9550-E041EEDC5FBB}_is1";
+
+    private static int _resolverSet;
+
+    /// <summary>Lets the calls below find vJoyInterface.dll in vJoy's install folder. Call before
+    /// the first vJoy call; later calls do nothing.</summary>
+    public static void UseInstalledDll()
+    {
+        if (Interlocked.Exchange(ref _resolverSet, 1) != 0) return;
+        NativeLibrary.SetDllImportResolver(typeof(VJoyNative).Assembly, Resolve);
+    }
+
+    private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if (name != Dll) return IntPtr.Zero;
+        // The usual places first (next to the app, System32, PATH), then vJoy's own folder.
+        if (NativeLibrary.TryLoad(name, assembly, searchPath, out var handle)) return handle;
+        foreach (var folder in InstallFolders())
+        {
+            var path = Path.Combine(folder, Dll + ".dll");
+            if (Path.IsPathFullyQualified(path) && File.Exists(path) && NativeLibrary.TryLoad(path, out handle)) return handle;
+        }
+        return IntPtr.Zero;
+    }
+
+    private static IEnumerable<string> InstallFolders()
+    {
+        var bits = Environment.Is64BitProcess ? "x64" : "x86";
+        string? listed = null, installed = null;
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = hklm.OpenSubKey(UninstallKey);
+            listed = key?.GetValue(Environment.Is64BitProcess ? "DllX64Location" : "DllX86Location") as string;
+            installed = key?.GetValue("InstallLocation") as string;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+
+        if (!string.IsNullOrWhiteSpace(listed)) yield return listed;
+        if (!string.IsNullOrWhiteSpace(installed)) yield return Path.Combine(installed, bits);
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "vJoy", bits);
+    }
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern bool vJoyEnabled();

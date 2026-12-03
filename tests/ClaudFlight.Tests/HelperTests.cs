@@ -126,6 +126,19 @@ public sealed class StartupRegistrationTests : IDisposable
     }
 }
 
+public class VJoyDllTests
+{
+    [Fact]
+    public void Finds_the_dll_in_vjoys_own_folder()
+    {
+        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "vJoy", "x64", "vJoyInterface.dll");
+        if (!File.Exists(installed)) return; // vJoy isn't installed here (as on the GitHub build machine)
+
+        using var vjoy = new ClaudFlight.Core.VJoy.VJoyManager();
+        Assert.DoesNotContain("not found", vjoy.UnavailableReason ?? "");
+    }
+}
+
 public class AxisTravelTests
 {
     [Fact]

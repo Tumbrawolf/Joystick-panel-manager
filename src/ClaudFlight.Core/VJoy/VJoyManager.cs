@@ -19,6 +19,7 @@ public sealed class VJoyManager : IDisposable, ClaudFlight.Core.Mapping.IVJoyOut
     {
         try
         {
+            VJoyNative.UseInstalledDll();
             if (!VJoyNative.vJoyEnabled())
             {
                 UnavailableReason = "vJoy driver reports it is not enabled.";
