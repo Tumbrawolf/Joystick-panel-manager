@@ -142,6 +142,7 @@ public partial class MainWindow : Window
 
         _engine.LoadProfile(_currentProfile);
         RefreshDevices();
+        StartDeviceWatch();
         RebuildLayoutPages();
         RefreshProfileList();
         _timer.Start();
@@ -191,6 +192,7 @@ public partial class MainWindow : Window
         _timer.Stop();
         _autosaveTimer.Stop();
         _gameWatchTimer.Stop();
+        StopDeviceWatch();
         AutoSaveCurrentProfile();
         RememberCurrentProfile();
 
