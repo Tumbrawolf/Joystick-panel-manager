@@ -75,6 +75,10 @@ public sealed class RawInputKeyboardManager : IDisposable
 
     public IReadOnlyList<IPhysicalDevice> Devices { get; private set; } = [];
 
+    /// <summary>Every keyboard and mouse interface found by the last Refresh, under the ID its
+    /// settings are saved by (a combined device's keys are learned under its keyboard interface).</summary>
+    public IReadOnlyList<AttachedDevice> Interfaces { get; private set; } = [];
+
     /// <summary>Pre-populates axis-mode overrides from previously-saved data - called once at
     /// startup, same pattern as SeedKnownKeys.</summary>
     public void SeedAxisModes(IEnumerable<AxisModeEntry> entries)
@@ -177,6 +181,9 @@ public sealed class RawInputKeyboardManager : IDisposable
             }
         }
         Devices = devices;
+        Interfaces = raw
+            .Select(r => AttachedDevice.Create(r.Type == RawInputNative.RimTypeKeyboard ? "Keyboard" : "Mouse", ResolveGuid(r.Path), r.Path))
+            .ToList();
     }
 
     /// <summary>Pulls "VID_xxxx_PID_xxxx" out of a raw input device path for grouping interfaces

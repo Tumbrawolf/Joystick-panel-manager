@@ -322,6 +322,10 @@ public partial class MainWindow : Window
         _rawInputManager.Refresh();
         _streamDockManager.Refresh();
 
+        // A device under a new Windows ID (another USB port, or identical sticks swapped) gets its
+        // own settings back before anything is shown.
+        var settingsMoved = MatchMovedDevices();
+
         // Raw Input keyboard-type devices (the real keyboard, any macro pad/streaming panel)
         // start hidden the first time they're ever seen, so Live Monitor isn't flooded with every
         // keyboard-type device on the system - restore just the ones actually wanted via the
@@ -421,6 +425,9 @@ public partial class MainWindow : Window
 
         // The list was rebuilt, so the "Add back" picker lost its selection; show the first again.
         if (HiddenDevices.Count > 0) HiddenDevicesCombo.SelectedIndex = 0;
+
+        // The Layout page holds on to the old profile's pages until they're listed again.
+        if (settingsMoved) RestoreLayoutPageAfterMove();
     }
 
     /// <summary>Builds one axis-mode row (see AxisModeRowViewModel) for a Raw Input mouse-style

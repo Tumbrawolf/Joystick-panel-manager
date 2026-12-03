@@ -296,6 +296,10 @@ public sealed class Profile
     /// (so restoring one doesn't get immediately re-hidden on the next refresh).</summary>
     public List<Guid> KnownRawInputDeviceGuids { get; set; } = [];
 
+    /// <summary>Where each device was last plugged in, so its settings can follow it when it moves
+    /// to another USB port or Windows gives its ID to an identical device (see DeviceMatcher).</summary>
+    public List<DeviceIdentity> DeviceIdentities { get; set; } = [];
+
     /// <summary>Virtual-key codes learned for each Raw Input keyboard-type device, in the order
     /// first seen - list order is the button index everything else (bindings, calibration rows)
     /// keys on, so this is what makes a device's button numbering stable across restarts instead
@@ -363,6 +367,16 @@ public sealed class ButtonImageEntry
 
     /// <summary>Shown instead while the key is held, or null for no change when pressed.</summary>
     public byte[]? PressedJpeg { get; set; }
+}
+
+/// <summary>Where the device whose settings are saved under DeviceGuid was last seen: its kind and
+/// model (e.g. "DirectInput|VID_044F&amp;PID_B10A") and its Windows device path, which includes the
+/// USB port for devices without a serial number. See DeviceMatcher.</summary>
+public sealed class DeviceIdentity
+{
+    public required Guid DeviceGuid { get; init; }
+    public required string Model { get; init; }
+    public required string Path { get; init; }
 }
 
 /// <summary>One virtual-key code a specific Raw Input device has been seen to send.</summary>

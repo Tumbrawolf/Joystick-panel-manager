@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClaudFlight.Core.Models;
 
 namespace ClaudFlight.Core.Profiles;
@@ -220,6 +221,8 @@ public sealed class ProfileStore
         profile.DeviceOrder ??= [];
         profile.ExcludedControls = Clean(profile.ExcludedControls);
         profile.KnownRawInputDeviceGuids ??= [];
+        profile.DeviceIdentities = Clean(profile.DeviceIdentities)
+            .Where(d => !string.IsNullOrEmpty(d.Model) && !string.IsNullOrEmpty(d.Path)).ToList();
         profile.RawInputLearnedKeys = Clean(profile.RawInputLearnedKeys);
         profile.AxisModes = Clean(profile.AxisModes);
         // Key pictures go to the panel byte for byte, so only keep ones that are small JPEGs like
@@ -241,6 +244,46 @@ public sealed class ProfileStore
         }
         profile.KeyScreenSettings = Clean(profile.KeyScreenSettings);
         profile.Modes = Clean(profile.Modes).Where(m => !string.IsNullOrWhiteSpace(m.Name)).ToList();
+    }
+
+    /// <summary>A copy of the profile with every device's settings moved to another device ID, for
+    /// each From -> To in moves: names, calibration, renames, mappings, modes, layout markers,
+    /// pictures - everything that names a device, including anything added to profiles later.
+    /// moves must take as many IDs as it gives (a swap or a cycle, as DeviceMatcher makes), so
+    /// no device's settings land on top of another's.</summary>
+    public static Profile WithDevicesMoved(Profile profile, IReadOnlyDictionary<Guid, Guid> moves)
+    {
+        if (!moves.Keys.ToHashSet().SetEquals(moves.Values) || moves.Values.Distinct().Count() != moves.Count)
+            throw new ArgumentException("Device moves must swap IDs, not merge them.", nameof(moves));
+
+        var moved = MoveIds(JsonSerializer.SerializeToNode(profile, JsonOptions), moves);
+        var result = moved.Deserialize<Profile>(JsonOptions) ?? throw new InvalidDataException("The profile could not be copied.");
+        Repair(result);
+        return result;
+    }
+
+    /// <summary>Copies a JSON tree, replacing each device ID in moves wherever it appears as a value
+    /// or as a key (DeviceLabels is keyed by device).</summary>
+    private static JsonNode? MoveIds(JsonNode? node, IReadOnlyDictionary<Guid, Guid> moves)
+    {
+        string Move(string text) =>
+            Guid.TryParseExact(text, "D", out var id) && moves.TryGetValue(id, out var to) ? to.ToString("D") : text;
+
+        switch (node)
+        {
+            case JsonObject obj:
+                var copy = new JsonObject();
+                foreach (var (key, value) in obj) copy[Move(key)] = MoveIds(value, moves);
+                return copy;
+            case JsonArray array:
+                var items = new JsonArray();
+                foreach (var item in array) items.Add(MoveIds(item, moves));
+                return items;
+            case JsonValue value when value.TryGetValue<string>(out var text):
+                return JsonValue.Create(Move(text));
+            default:
+                return node?.DeepClone();
+        }
     }
 
     private static List<T> Clean<T>(List<T>? list) where T : class => list is null ? [] : list.Where(item => item is not null).ToList();
