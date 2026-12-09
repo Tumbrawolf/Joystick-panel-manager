@@ -421,6 +421,7 @@ public partial class MainWindow : Window
 
         Devices.Clear();
         foreach (var vm in ordered) Devices.Add(vm);
+        _cardsProfile = _currentProfile;
 
         ApplyButtonImages();
         RebuildCalibrationRows();
@@ -720,7 +721,10 @@ public partial class MainWindow : Window
     /// saved rename every time this runs while it stays hidden.</summary>
     private void HarvestInputLabels()
     {
-        if (Devices.Count == 0) return;
+        // The cards show the profile they were built from. Once another has taken its place
+        // (switching profile, Undo, a backup restored, settings moved between devices), what they
+        // show belongs to the old one and mustn't be written over the new one's names.
+        if (Devices.Count == 0 || !ReferenceEquals(_cardsProfile, _currentProfile)) return;
 
         foreach (var device in Devices)
         {
@@ -741,6 +745,9 @@ public partial class MainWindow : Window
             foreach (var hidden in device.HiddenControls) UpsertInputLabel(device.DeviceGuid, hidden.Kind, hidden.Index, hidden.Label);
         }
     }
+
+    /// <summary>The profile the Live Monitor cards were last built from (see HarvestInputLabels).</summary>
+    private Profile? _cardsProfile;
 
     private void UpsertInputLabel(Guid deviceGuid, ControlKind kind, int index, string label)
     {
@@ -849,22 +856,9 @@ public partial class MainWindow : Window
     private Profile BuildDeviceProfile(DeviceMonitorViewModel device)
     {
         HarvestInputLabels();
-        var guid = device.DeviceGuid;
-
-        return new Profile
-        {
-            Name = device.Label,
-            DeviceLabels = _currentProfile.DeviceLabels.TryGetValue(guid, out var label)
-                ? new Dictionary<Guid, string> { [guid] = label }
-                : [],
-            InputLabels = _currentProfile.InputLabels.Where(l => l.DeviceGuid == guid).ToList(),
-            AxisCalibrations = _currentProfile.AxisCalibrations.Where(c => c.DeviceGuid == guid).ToList(),
-            ExcludedControls = _currentProfile.ExcludedControls.Where(c => c.DeviceGuid == guid).ToList(),
-            Bindings = _currentProfile.Bindings.Where(b => b.Source.DeviceGuid == guid).ToList(),
-            KeyBindings = _currentProfile.KeyBindings.Where(k => k.Source.DeviceGuid == guid).ToList(),
-            ButtonImages = _currentProfile.ButtonImages.Where(i => i.DeviceGuid == guid).ToList(),
-            KeyScreenSettings = _currentProfile.KeyScreenSettings.Where(k => k.DeviceGuid == guid).ToList(),
-        };
+        var slice = DeviceSettings.Extract(_currentProfile, device.DeviceGuid);
+        slice.Name = device.Label;
+        return slice;
     }
 
     private void ImportDevice_Click(object sender, RoutedEventArgs e)

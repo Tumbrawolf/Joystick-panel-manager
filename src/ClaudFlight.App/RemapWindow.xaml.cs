@@ -374,6 +374,14 @@ public partial class RemapWindow : Window
         if (IsLoaded) RefreshTargets();
     }
 
+    private void VJoyDevices_Click(object sender, RoutedEventArgs e)
+    {
+        TryGetVJoyId(out var id);
+        _host.ShowVJoyDevices(this);
+        FillVJoyDevices(id == 0 ? 1 : id);
+        RefreshTargets();
+    }
+
     /// <summary>Lists the 16 vJoy devices with what each has, picking id.</summary>
     private void FillVJoyDevices(uint id)
     {
@@ -425,12 +433,12 @@ public partial class RemapWindow : Window
         }
         else if (!limits.SetUp)
         {
-            VJoyLimitText.Text = $"vJoy device {id} isn't set up. Enable it in Configure vJoy (Start menu), then reopen this window - or pick another vJoy device.";
+            VJoyLimitText.Text = $"vJoy device {id} isn't set up. Switch it on with the ... button next to it - or pick another vJoy device.";
         }
         else if (options.Count == 0)
         {
             var what = SelectedType switch { OutputType.VJoyButton => "buttons", OutputType.VJoyHat => "hats", _ => "axes" };
-            VJoyLimitText.Text = $"vJoy device {id} has no {what}. Add some in Configure vJoy (Start menu), then reopen this window.";
+            VJoyLimitText.Text = $"vJoy device {id} has no {what}. Add some with the ... button next to the vJoy device.";
         }
 
         TargetOption Target(string name, ControlKind kind, int index)

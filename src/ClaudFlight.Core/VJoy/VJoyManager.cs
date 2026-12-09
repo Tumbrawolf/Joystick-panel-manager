@@ -104,6 +104,25 @@ public sealed class VJoyManager : IDisposable, ClaudFlight.Core.Mapping.IVJoyOut
 
     public bool AxisExists(uint deviceId, VJoyAxis axis) => IsAvailable && VJoyNative.GetVJDAxisExist(deviceId, (uint)axis);
 
+    /// <summary>How a device is set up in vJoy right now (Enabled false if it isn't).</summary>
+    public VJoyDeviceSetup ReadSetup(uint deviceId)
+    {
+        var status = GetStatus(deviceId);
+        if (status is not (VJoyDeviceStatus.Free or VJoyDeviceStatus.Owned or VJoyDeviceStatus.Busy))
+        {
+            return VJoyDeviceSetup.Off(deviceId);
+        }
+        bool ffb;
+        try { ffb = VJoyNative.IsDeviceFfb(deviceId); }
+        catch (EntryPointNotFoundException) { ffb = false; }
+        return new VJoyDeviceSetup(deviceId, true, GetButtonCount(deviceId),
+            Enum.GetValues<VJoyAxis>().Where(a => AxisExists(deviceId, a)).ToList(),
+            GetDiscretePovCount(deviceId), VJoyNative.GetVJDContPovNumber(deviceId), ffb);
+    }
+
+    /// <summary>A program from vJoy's install folder (vJoyConfig.exe, vJoyConf.exe...), or null if it isn't there.</summary>
+    public static string? ToolPath(string fileName) => VJoyNative.FindTool(fileName);
+
     public void Dispose()
     {
         foreach (var id in _acquired.ToArray()) Relinquish(id);

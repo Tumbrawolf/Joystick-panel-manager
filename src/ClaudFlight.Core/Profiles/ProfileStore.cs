@@ -310,18 +310,19 @@ public sealed class ProfileStore
 
     private string PathFor(string name) => Path.Combine(ProfilesDirectory, $"{SanitizeFileName(name)}.json");
 
-    /// <summary>Why a profile can't be called this, or null if it can.</summary>
-    public static string? NameProblem(string name)
+    /// <summary>Why a profile (or, with what = "preset", a device preset) can't be called this,
+    /// or null if it can.</summary>
+    public static string? NameProblem(string name, string what = "profile")
     {
-        if (string.IsNullOrWhiteSpace(name)) return "Type a name for the profile.";
-        if (name != name.Trim()) return "A profile name can't start or end with a space.";
-        if (name.EndsWith('.')) return "A profile name can't end with a dot.";
+        if (string.IsNullOrWhiteSpace(name)) return $"Type a name for the {what}.";
+        if (name != name.Trim()) return $"A {what} name can't start or end with a space.";
+        if (name.EndsWith('.')) return $"A {what} name can't end with a dot.";
         if (name.Length > 100) return "That name is too long - keep it under 100 characters.";
         if (IsReservedDeviceName(name)) return $"Windows keeps the name '{name}' for itself - pick another.";
         return null;
     }
 
-    private static string SanitizeFileName(string name)
+    internal static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();
         var safe = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray());

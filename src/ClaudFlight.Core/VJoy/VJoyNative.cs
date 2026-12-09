@@ -48,6 +48,17 @@ internal static class VJoyNative
         return IntPtr.Zero;
     }
 
+    /// <summary>A program from vJoy's install folder (e.g. vJoyConfig.exe), or null if it isn't there.</summary>
+    public static string? FindTool(string fileName)
+    {
+        foreach (var folder in InstallFolders())
+        {
+            var path = Path.Combine(folder, fileName);
+            if (Path.IsPathFullyQualified(path) && File.Exists(path)) return path;
+        }
+        return null;
+    }
+
     private static IEnumerable<string> InstallFolders()
     {
         var bits = Environment.Is64BitProcess ? "x64" : "x86";
@@ -104,4 +115,10 @@ internal static class VJoyNative
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern bool GetVJDAxisExist(uint rID, uint axis);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int GetVJDContPovNumber(uint rID);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern bool IsDeviceFfb(uint rID);
 }

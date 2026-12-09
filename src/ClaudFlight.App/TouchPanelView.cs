@@ -36,13 +36,6 @@ internal sealed class TouchPanelView : Border
         SnapsToDevicePixels = true;
         Focusable = false;
 
-        // A touch screen otherwise turns a long press into a right-click, draws ripples, and
-        // waits to tell a tap from a flick - none of which a button panel wants.
-        Stylus.SetIsPressAndHoldEnabled(this, false);
-        Stylus.SetIsFlicksEnabled(this, false);
-        Stylus.SetIsTapFeedbackEnabled(this, false);
-        Stylus.SetIsTouchFeedbackEnabled(this, false);
-
         Loaded += (_, _) => { if (_device is not null) _device.StateChanged += Device_StateChanged; RefreshState(); };
         Unloaded += (_, _) => { ReleaseContacts(); if (_device is not null) _device.StateChanged -= Device_StateChanged; };
     }
@@ -140,41 +133,41 @@ internal sealed class TouchPanelView : Border
 
     // ---- Touch ----
 
-    protected override void OnTouchDown(TouchEventArgs e)
+    // Touches don't come through WPF (its touch support is switched off for the whole app, see the
+    // project file): the panel's window reads them from Windows itself (TouchPanelWindow) and
+    // hands them over here, by screen pixel. That way Windows never turns them into mouse clicks,
+    // which would move the pointer and could take focus from the game.
+
+    /// <summary>A finger (or pen) touched down at this point on the screen.</summary>
+    public void PointerDown(uint pointerId, Point screen)
     {
-        e.Handled = true; // and so not turned into a mouse click as well
-        if (_editMode) return;
-        if (Hit(e.OriginalSource) is not { } element || element.Widget.InputKind is null) return;
-        if (!e.TouchDevice.Capture(this)) return;
-        _contacts[e.TouchDevice.Id] = element;
-        Down(element, e.GetTouchPoint(element).Position);
+        if (_editMode || PresentationSource.FromVisual(this) is null) return;
+        var key = PointerKey(pointerId);
+        EndContact(key);
+        if (InputHitTest(PointFromScreen(screen)) is not DependencyObject hit) return;
+        if (Hit(hit) is not { } element || element.Widget.InputKind is null) return;
+        _contacts[key] = element;
+        Down(element, element.PointFromScreen(screen));
     }
 
-    protected override void OnTouchMove(TouchEventArgs e)
+    /// <summary>A finger that's down moved.</summary>
+    public void PointerMove(uint pointerId, Point screen)
     {
-        e.Handled = true;
-        if (_contacts.TryGetValue(e.TouchDevice.Id, out var element)) Move(element, e.GetTouchPoint(element).Position);
+        if (PresentationSource.FromVisual(this) is null) return;
+        if (_contacts.TryGetValue(PointerKey(pointerId), out var element)) Move(element, element.PointFromScreen(screen));
     }
 
-    protected override void OnTouchUp(TouchEventArgs e)
-    {
-        e.Handled = true;
-        EndContact(e.TouchDevice.Id);
-        ReleaseTouchCapture(e.TouchDevice);
-    }
+    /// <summary>A finger was lifted (or Windows took the contact away).</summary>
+    public void PointerUp(uint pointerId) => EndContact(PointerKey(pointerId));
 
-    protected override void OnLostTouchCapture(TouchEventArgs e)
-    {
-        base.OnLostTouchCapture(e);
-        EndContact(e.TouchDevice.Id);
-    }
+    /// <summary>Contact keys for touches, apart from the mouse's (-1).</summary>
+    private static int PointerKey(uint pointerId) => (int)(pointerId & 0x7FFF_FFFF);
 
     // ---- Mouse (and the preview on the Touch Panels tab) ----
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (e.StylusDevice is not null) return; // a touch, already handled as one
         e.Handled = true;
         var element = Hit(e.OriginalSource);
 
@@ -192,7 +185,6 @@ internal sealed class TouchPanelView : Border
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (e.StylusDevice is not null) return;
         if (_editMode)
         {
             ContinueEditDrag(e.GetPosition(_grid));
@@ -204,7 +196,6 @@ internal sealed class TouchPanelView : Border
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        if (e.StylusDevice is not null) return;
         if (IsMouseCaptured) ReleaseMouseCapture(); // ends the contact or drag via OnLostMouseCapture
     }
 
@@ -253,7 +244,6 @@ internal sealed class TouchPanelView : Border
     {
         foreach (var id in _contacts.Keys.ToList()) EndContact(id);
         if (IsMouseCaptured) ReleaseMouseCapture();
-        ReleaseAllTouchCaptures();
     }
 
     private TouchWidgetElement? Hit(object source)

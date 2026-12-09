@@ -215,7 +215,7 @@ public partial class MainWindow
             .Where(id => _vjoyManager.GetStatus(id) is not (VJoyDeviceStatus.Missing or VJoyDeviceStatus.Unknown)).ToList();
         if (vjoyIds.Count == 0)
         {
-            MessageBox.Show(this, "No vJoy devices are set up. Open Configure vJoy (Start menu) and enable device 1.",
+            MessageBox.Show(this, "No vJoy devices are set up. Switch vJoy 1 on with the \"vJoy devices...\" button at the top.",
                 "Map all to vJoy", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -308,7 +308,7 @@ public partial class MainWindow
         if (skipped > 0)
         {
             message += $"\n\n{skipped} control(s) were skipped because vJoy device {vjoyId} has no free slot left for them. "
-                + "Give it more axes/buttons/hats in Configure vJoy (Start menu), then run this again.";
+                + "Give it more axes/buttons/hats with the \"vJoy devices...\" button at the top, then run this again.";
         }
         message += "\n\nSee or change them on the Mappings tab.";
         MessageBox.Show(this, message, "Map all to vJoy", MessageBoxButton.OK, MessageBoxImage.Information);

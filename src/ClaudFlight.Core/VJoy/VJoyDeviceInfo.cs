@@ -19,7 +19,7 @@ public sealed record VJoyDeviceInfo(uint Id, VJoyDeviceStatus Status, int Button
         {
             VJoyDeviceStatus.Busy => "taken by another program",
             VJoyDeviceStatus.Free or VJoyDeviceStatus.Owned => Contents(),
-            _ => "not set up - enable it in Configure vJoy",
+            _ => "off - switch it on in vJoy devices",
         };
         return $"vJoy {Id} - {what}{used}";
     }

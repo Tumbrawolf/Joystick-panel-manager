@@ -650,7 +650,7 @@ public partial class MainWindow
         var limits = GetVJoyLimits(vjoy.Value);
         if (!limits.SetUp)
         {
-            MessageBox.Show(this, $"vJoy {vjoy.Value} isn't set up, so there's nothing on it to map to. Enable it in Configure vJoy (Start menu), "
+            MessageBox.Show(this, $"vJoy {vjoy.Value} isn't set up, so there's nothing on it to map to. Switch it on with the ... button next to the vJoy list, "
                 + "or pick a vJoy device that's set up from the list next to this button.", "Map unmapped", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -667,7 +667,7 @@ public partial class MainWindow
         if (plan.Count == 0)
         {
             MessageBox.Show(this, $"vJoy {vjoy.Value} has no free buttons or axes left for this panel's {unmapped} unmapped widget{(unmapped == 1 ? "" : "s")}. "
-                + "Add buttons/axes to it in Configure vJoy, or pick another vJoy device.", "Map unmapped", MessageBoxButton.OK, MessageBoxImage.Information);
+                + "Add buttons/axes to it with the ... button, or pick another vJoy device.", "Map unmapped", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -676,7 +676,7 @@ public partial class MainWindow
         var more = plan.Count > 12 ? $"\n...and {plan.Count - 12} more." : "";
         var left = unmapped > plan.Count
             ? $"\n\n{unmapped - plan.Count} can't be mapped: vJoy {vjoy.Value} has no free buttons or axes left for them (it has {limits.Buttons} button{(limits.Buttons == 1 ? "" : "s")}). "
-                + "Give it more in Configure vJoy, or map the rest to another vJoy device."
+                + "Give it more with the ... button, or map the rest to another vJoy device."
             : "";
         var answer = MessageBox.Show(this, $"Map {plan.Count} widget{(plan.Count == 1 ? "" : "s")} to vJoy {vjoy.Value}?\n\n{string.Join("\n", lines)}{more}{left}",
             "Map unmapped", MessageBoxButton.OKCancel, MessageBoxImage.Question);

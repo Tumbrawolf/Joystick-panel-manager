@@ -23,7 +23,7 @@ public class VJoyDeviceInfoTests
     public void A_device_that_is_not_set_up_says_so_but_still_shows_its_mappings()
     {
         var info = new VJoyDeviceInfo(2, VJoyDeviceStatus.Missing, 0, 0, 0, 22);
-        Assert.Equal("vJoy 2 - not set up - enable it in Configure vJoy (used by 22 mappings)", info.Describe(true));
+        Assert.Equal("vJoy 2 - off - switch it on in vJoy devices (used by 22 mappings)", info.Describe(true));
         Assert.False(info.IsSetUp);
     }
 

@@ -298,6 +298,26 @@ public partial class MainWindow
 
     internal bool IsVJoyInstalled => _vjoyManager.IsAvailable;
 
+    internal VJoyDeviceSetup ReadVJoySetup(uint id) => _vjoyManager.ReadSetup(id);
+
+    internal VJoyDeviceStatus VJoyStatus(uint id) => _vjoyManager.GetStatus(id);
+
+    internal VJoyNeeds VJoyNeedsFor(uint id) => VJoyNeeds.For(_currentProfile, id);
+
+    /// <summary>Lets go of every vJoy device (so vJoy's setup tool can change them).</summary>
+    internal void ReleaseVJoy() => _engine.LoadProfile(new Profile());
+
+    /// <summary>Takes back the vJoy devices the profile's mappings use.</summary>
+    internal void ReacquireVJoy() => _engine.LoadProfile(_currentProfile);
+
+    /// <summary>vJoy's devices were set up afresh: show what they have now.</summary>
+    internal void VJoyDevicesChanged() => RefreshDevices();
+
+    /// <summary>Opens the vJoy devices window (over owner, if given).</summary>
+    internal void ShowVJoyDevices(Window? owner = null) => new VJoyDevicesWindow(this, owner).ShowDialog();
+
+    private void VJoyDevices_Click(object sender, RoutedEventArgs e) => ShowVJoyDevices();
+
     internal bool IsShiftControl(RemapSlot slot) =>
         _currentProfile.ShiftControl is { } shift && shift.DeviceGuid == slot.DeviceGuid && shift.Kind == slot.Kind &&
         shift.Index == slot.Index && shift.Part == slot.Part;

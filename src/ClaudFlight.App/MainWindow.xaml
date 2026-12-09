@@ -67,6 +67,8 @@
                            ToolTip="Opens the download page for vJoy 2.2.2.0 (BrunnerInnovation), a signed build that installs on Windows 10 and 11. The older SourceForge vJoy often fails to install on Windows 11. Install it, run Configure vJoy once, then restart ClaudFlight.">
                     <Hyperlink NavigateUri="https://github.com/BrunnerInnovation/vJoy/releases" RequestNavigate="Hyperlink_RequestNavigate">Get vJoy for Windows 10/11</Hyperlink>
                 </TextBlock>
+                <Button Content="vJoy devices..." Click="VJoyDevices_Click" Padding="8,2" Margin="0,0,4,0"
+                        ToolTip="Switch vJoy devices on or off and set the buttons, axes and hats each has" />
                 <Button Content="Refresh Devices" Click="RefreshDevices_Click" Padding="8,2" />
                 <CheckBox x:Name="KeyboardInjectionToggle" Content="Keyboard keys on" VerticalAlignment="Center" FontWeight="Bold" Margin="16,0,0,0"
                           Checked="KeyboardInjectionToggle_Changed" Unchecked="KeyboardInjectionToggle_Changed"
@@ -122,22 +124,25 @@
                                         <Grid Cursor="SizeAll" ToolTip="Drag to reorder"
                                               PreviewMouseLeftButtonDown="DeviceCardHeader_PreviewMouseLeftButtonDown"
                                               MouseMove="DeviceCardHeader_MouseMove">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding DeviceName}" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                                <Button Content="Map all to vJoy..." Click="MapAllToVJoy_Click" Padding="4,0" FontSize="10" Margin="0,0,2,0"
+                                            <!-- The buttons wrap onto a second line rather than run off the card. -->
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Text="{Binding DeviceName}" FontSize="11" Foreground="Gray" TextTrimming="CharacterEllipsis" Margin="0,0,0,2" />
+                                            <WrapPanel Grid.Row="1">
+                                                <Button Content="Map all to vJoy..." Click="MapAllToVJoy_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
                                                         ToolTip="Map every control on this device that isn't mapped yet onto a vJoy device in one go - axes to the same-named vJoy axis where free, buttons and hats to the next free slots." />
-                                                <Button Content="Export" Click="ExportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,0"
+                                                <Button Content="Export" Click="ExportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
                                                         ToolTip="Save just this device's renames, calibration, and mappings to a .json file - for backup or sharing." />
-                                                <Button Content="Import" Click="ImportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,0"
+                                                <Button Content="Import" Click="ImportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
                                                         ToolTip="Load a device export (from this or another device) and apply it to this device, merging into your current profile." />
-                                                <Button Content="Settings from..." Click="TakeSettingsFrom_Click" Padding="4,0" FontSize="10" Margin="0,0,2,0"
+                                                <Button Content="Presets" Click="DevicePresets_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
+                                                        ToolTip="Save this device's setup as a named preset, or load one: set a device up once and use it in every profile. Loading replaces this device's settings in the current profile only." />
+                                                <Button Content="Settings from..." Click="TakeSettingsFrom_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
                                                         ToolTip="If this device came back without its mappings (it moved to another USB port, or two identical devices swapped), pick the saved device whose settings it should have. The two swap, so nothing is lost." />
-                                                <Button Content="Remove" Click="RemoveDevice_Click" Padding="4,0" FontSize="10" ToolTip="Hide this device" />
-                                            </StackPanel>
+                                                <Button Content="Remove" Click="RemoveDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2" ToolTip="Hide this device" />
+                                            </WrapPanel>
                                         </Grid>
                                         <TextBox Text="{Binding Label, UpdateSourceTrigger=PropertyChanged}" FontWeight="Bold" Margin="0,0,0,8" />
 
@@ -257,7 +262,11 @@
                 <DockPanel>
                     <Border DockPanel.Dock="Top" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1" Padding="8" Background="#F7F7F7">
                         <StackPanel>
-                            <TextBlock TextWrapping="Wrap" Text="What your mappings are sending right now: the vJoy axes, buttons and hats a game sees, and the keyboard keys pressed. Move your controls to check them. Hover over anything to see what drives it." />
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="vJoy devices..." Click="VJoyDevices_Click" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Top"
+                                        ToolTip="Switch vJoy devices on or off and set the buttons, axes and hats each has" />
+                                <TextBlock TextWrapping="Wrap" Text="What your mappings are sending right now: the vJoy axes, buttons and hats a game sees, and the keyboard keys pressed. Move your controls to check them. Hover over anything to see what drives it." />
+                            </DockPanel>
                             <TextBlock x:Name="OutputVJoyNote" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="#B26A00" Visibility="Collapsed"
                                        Text="vJoy isn't installed, so games can't see this yet - it shows what they would see once it is." />
                         </StackPanel>
@@ -558,6 +567,8 @@
                                         ToolTip="Give every button, toggle and slider on this panel that does nothing yet the next free vJoy button or axis." />
                                 <ComboBox x:Name="TouchVJoyCombo" Width="200" AutomationProperties.Name="vJoy device for mapping"
                                           ToolTip="The vJoy device 'Map unmapped' uses" />
+                                <Button Content="..." Click="VJoyDevices_Click" Padding="6,0" Margin="2,0,0,0"
+                                        ToolTip="vJoy devices: switch them on or off, set what each has" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>

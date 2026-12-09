@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using ClaudFlight.App.ViewModels;
 using ClaudFlight.Core.Devices;
+using ClaudFlight.Core.Models;
 using ClaudFlight.Core.Profiles;
 
 namespace ClaudFlight.App;
@@ -41,13 +42,18 @@ public partial class MainWindow
 
     /// <summary>Swaps or cycles device settings between IDs (each From's settings go to To), then
     /// points the engine and raw input at the new profile. The caller refreshes the views.</summary>
-    private void MoveDeviceSettings(IReadOnlyDictionary<Guid, Guid> moves)
+    private void MoveDeviceSettings(IReadOnlyDictionary<Guid, Guid> moves) =>
+        ReplaceCurrentProfile(ProfileStore.WithDevicesMoved(_currentProfile, moves));
+
+    /// <summary>Puts an edited copy of the current profile in its place (same profile, same undo
+    /// history, so Undo takes the edit back) and points the engine and raw input at it. The caller
+    /// refreshes the views: RefreshDevices, then RestoreLayoutPageAfterMove.</summary>
+    private void ReplaceCurrentProfile(Profile edited)
     {
         var old = _currentProfile;
         var pageIndex = _layoutPage is null ? -1 : old.LayoutPages.IndexOf(_layoutPage);
 
-        _currentProfile = ProfileStore.WithDevicesMoved(old, moves);
-        // The same profile, edited: keep its undo history, so Undo (Ctrl+Z) can take this back.
+        _currentProfile = edited;
         if (ReferenceEquals(_historyProfile, old)) _historyProfile = _currentProfile;
         _pendingLayoutPageIndex = pageIndex;
 

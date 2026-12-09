@@ -8,14 +8,27 @@ using ClaudFlight.Core.TouchPanels;
 namespace ClaudFlight.App;
 
 /// <summary>A touch panel on its screen: full screen with no frame, or a window that can be moved
-/// and sized. Touching it never takes the keyboard from the game: the window is never activated
-/// (WS_EX_NOACTIVATE), so the game stays in front and keeps its keys while buttons are pressed.</summary>
+/// and sized. Touching it never takes focus from the game, which matters most for a full-screen
+/// game (losing focus can minimise it):
+/// - the window is never activated (WS_EX_NOACTIVATE, and no to WM_MOUSEACTIVATE/WM_POINTERACTIVATE);
+/// - touches are read straight from Windows' pointer messages and handled here, so Windows never
+///   turns them into mouse clicks - the mouse pointer stays where it is, on the game, and no click
+///   lands outside the game;
+/// - Windows' touch extras (ripples, press-and-hold right-click) are switched off for the window.
+/// The mouse still works on it as normal, for a panel in a window beside the game.</summary>
 internal sealed class TouchPanelWindow : Window
 {
     private const int GwlExStyle = -20;
     private const int WsExNoActivate = 0x08000000;
     private const int WmMouseActivate = 0x0021;
     private const int MaNoActivate = 3;
+    private const int WmPointerUpdate = 0x0245;
+    private const int WmPointerDown = 0x0246;
+    private const int WmPointerUp = 0x0247;
+    private const int WmPointerActivate = 0x024B;
+    private const int WmPointerCaptureChanged = 0x024C;
+    private const int PaNoActivate = 3;
+    private const int PointerFlagInContact = 0x0004;
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
@@ -43,6 +56,7 @@ internal sealed class TouchPanelWindow : Window
         {
             var handle = new WindowInteropHelper(this).Handle;
             SetWindowLong(handle, GwlExStyle, GetWindowLong(handle, GwlExStyle) | WsExNoActivate);
+            TurnOffTouchFeedback(handle);
             HwndSource.FromHwnd(handle)?.AddHook(WndProc);
             Position();
         };
@@ -149,13 +163,43 @@ internal sealed class TouchPanelWindow : Window
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
-        if (msg == WmMouseActivate)
+        switch (msg)
         {
-            handled = true;
-            return MaNoActivate;
+            case WmMouseActivate:
+                handled = true;
+                return MaNoActivate;
+            case WmPointerActivate:
+                handled = true;
+                return PaNoActivate;
+            case WmPointerDown or WmPointerUpdate or WmPointerUp or WmPointerCaptureChanged:
+                // Handled here and never passed on, so Windows makes no mouse input out of it.
+                handled = true;
+                var pointerId = (uint)(wParam & 0xFFFF);
+                var flags = (int)((wParam >> 16) & 0xFFFF);
+                var screen = new Point((short)(lParam & 0xFFFF), (short)((lParam >> 16) & 0xFFFF));
+                if (msg == WmPointerDown) _view.PointerDown(pointerId, screen);
+                else if (msg == WmPointerUpdate && (flags & PointerFlagInContact) != 0) _view.PointerMove(pointerId, screen);
+                else if (msg is WmPointerUp or WmPointerCaptureChanged) _view.PointerUp(pointerId);
+                return 0;
         }
         return 0;
     }
+
+    /// <summary>No touch ripples, press-and-hold right-click or tap/double-tap visuals on this window.</summary>
+    private static void TurnOffTouchFeedback(nint handle)
+    {
+        // FEEDBACK_TOUCH_CONTACTVISUALIZATION, _TOUCH_TAP, _TOUCH_DOUBLETAP, _TOUCH_PRESSANDHOLD,
+        // _TOUCH_RIGHTTAP, _GESTURE_PRESSANDTAP
+        foreach (var feedback in new[] { 1, 7, 8, 9, 10, 11 })
+        {
+            var off = 0;
+            SetWindowFeedbackSetting(handle, feedback, 0, sizeof(int), ref off);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowFeedbackSetting(nint hwnd, int feedback, uint flags, uint size, ref int configuration);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int GetWindowLong(nint hWnd, int nIndex);

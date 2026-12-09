@@ -80,9 +80,11 @@
                 </DockPanel>
                 <DockPanel x:Name="VJoyIdRow" Margin="0,2">
                     <TextBlock Text="vJoy device:" Width="110" VerticalAlignment="Center" />
+                    <Button DockPanel.Dock="Right" Content="..." Click="VJoyDevices_Click" Padding="6,0" Margin="2,0,0,0"
+                            ToolTip="vJoy devices: switch them on or off, set what each has" />
                     <ComboBox x:Name="VJoyIdCombo" SelectionChanged="VJoyIdCombo_SelectionChanged" MaxDropDownHeight="400"
                               AutomationProperties.Name="vJoy device"
-                              ToolTip="Which virtual vJoy device (1-16) to write to - each shows what it has. Most setups only need vJoy 1; add more in Configure vJoy (Start menu)." />
+                              ToolTip="Which virtual vJoy device (1-16) to write to - each shows what it has. Most setups only need vJoy 1; switch more on with the ... button." />
                 </DockPanel>
                 <DockPanel x:Name="TargetRow" Margin="0,2">
                     <TextBlock x:Name="TargetLabel" Text="Button:" Width="110" VerticalAlignment="Center" />
