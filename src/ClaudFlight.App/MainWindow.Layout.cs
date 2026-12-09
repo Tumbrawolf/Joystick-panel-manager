@@ -403,6 +403,7 @@ public partial class MainWindow
         else if (ReferenceEquals(MainTabs.SelectedItem, MappingsTab)) RebuildMappingList();
         else if (ReferenceEquals(MainTabs.SelectedItem, OutputTab)) RebuildOutputView();
         else if (ReferenceEquals(MainTabs.SelectedItem, XKeysTab)) ShowXKeysTab();
+        else if (ReferenceEquals(MainTabs.SelectedItem, TouchTab)) RebuildTouchTab();
         else if (ReferenceEquals(MainTabs.SelectedItem, ProfilesTab))
         {
             RefreshProfileList();

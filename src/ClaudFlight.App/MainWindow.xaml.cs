@@ -15,6 +15,7 @@ using ClaudFlight.Core.Models;
 using ClaudFlight.Core.Profiles;
 using ClaudFlight.Core.RawInput;
 using ClaudFlight.Core.StreamDock;
+using ClaudFlight.Core.TouchPanels;
 using ClaudFlight.Core.VJoy;
 using Microsoft.Win32;
 
@@ -94,7 +95,7 @@ public partial class MainWindow : Window
     }
 
     private IEnumerable<IPhysicalDevice> AllDevices() =>
-        _deviceManager.Devices.Concat(_rawInputManager.Devices).Concat(_streamDockManager.Devices);
+        _deviceManager.Devices.Concat(_rawInputManager.Devices).Concat(_streamDockManager.Devices).Concat(_touchPanels.Devices);
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
@@ -193,6 +194,7 @@ public partial class MainWindow : Window
         _autosaveTimer.Stop();
         _gameWatchTimer.Stop();
         StopDeviceWatch();
+        CloseAllTouchWindows();
         AutoSaveCurrentProfile();
         RememberCurrentProfile();
 
@@ -325,6 +327,7 @@ public partial class MainWindow : Window
         // A device under a new Windows ID (another USB port, or identical sticks swapped) gets its
         // own settings back before anything is shown.
         var settingsMoved = MatchMovedDevices();
+        _touchPanels.Sync(_currentProfile.TouchPanels);
 
         // Raw Input keyboard-type devices (the real keyboard, any macro pad/streaming panel)
         // start hidden the first time they're ever seen, so Live Monitor isn't flooded with every
@@ -341,7 +344,8 @@ public partial class MainWindow : Window
         var visible = new List<DeviceMonitorViewModel>();
         foreach (var device in AllDevices())
         {
-            var label = _currentProfile.DeviceLabels.GetValueOrDefault(device.InstanceGuid, device.Name);
+            // A touch panel's names are its layout's (see HarvestTouchLabels).
+            var label = device is TouchPanelDevice ? device.Name : _currentProfile.DeviceLabels.GetValueOrDefault(device.InstanceGuid, device.Name);
 
             if (_currentProfile.ExcludedDeviceGuids.Contains(device.InstanceGuid))
             {
@@ -428,6 +432,8 @@ public partial class MainWindow : Window
 
         // The Layout page holds on to the old profile's pages until they're listed again.
         if (settingsMoved) RestoreLayoutPageAfterMove();
+
+        AfterTouchPanelsSynced();
     }
 
     /// <summary>Builds one axis-mode row (see AxisModeRowViewModel) for a Raw Input mouse-style
@@ -716,10 +722,19 @@ public partial class MainWindow : Window
     {
         if (Devices.Count == 0) return;
 
-        foreach (var device in Devices) _currentProfile.DeviceLabels[device.DeviceGuid] = device.Label;
+        foreach (var device in Devices)
+        {
+            if (TouchLayoutFor(device.DeviceGuid) is not null) continue;
+            _currentProfile.DeviceLabels[device.DeviceGuid] = device.Label;
+        }
 
         foreach (var device in Devices)
         {
+            if (TouchLayoutFor(device.DeviceGuid) is { } touchLayout)
+            {
+                HarvestTouchLabels(device, touchLayout);
+                continue;
+            }
             foreach (var axis in device.Axes) UpsertInputLabel(device.DeviceGuid, ControlKind.Axis, (int)axis.Axis, axis.Label);
             foreach (var button in device.Buttons) UpsertInputLabel(device.DeviceGuid, ControlKind.Button, button.Index, button.Label);
             foreach (var pov in device.Povs) UpsertInputLabel(device.DeviceGuid, ControlKind.Pov, pov.Index, pov.Label);

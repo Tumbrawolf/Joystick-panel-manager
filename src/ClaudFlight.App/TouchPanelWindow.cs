@@ -1,0 +1,169 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using ClaudFlight.Core.Models;
+using ClaudFlight.Core.Profiles;
+using ClaudFlight.Core.TouchPanels;
+
+namespace ClaudFlight.App;
+
+/// <summary>A touch panel on its screen: full screen with no frame, or a window that can be moved
+/// and sized. Touching it never takes the keyboard from the game: the window is never activated
+/// (WS_EX_NOACTIVATE), so the game stays in front and keeps its keys while buttons are pressed.</summary>
+internal sealed class TouchPanelWindow : Window
+{
+    private const int GwlExStyle = -20;
+    private const int WsExNoActivate = 0x08000000;
+    private const int WmMouseActivate = 0x0021;
+    private const int MaNoActivate = 3;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    private readonly TouchPanelView _view = new();
+    private TouchPanelLayout _layout;
+    private TouchPanelDevice _device;
+    private bool _positioning;
+
+    public TouchPanelWindow(TouchPanelLayout layout, TouchPanelDevice device, TouchPanelPlacement placement)
+    {
+        _layout = layout;
+        _device = device;
+        Placement = placement;
+        LayoutId = layout.Id;
+        Title = layout.Name;
+        ShowActivated = false;
+        ShowInTaskbar = false;
+        Content = _view;
+        Width = 800;
+        Height = 480;
+        _view.Show(layout, device);
+
+        SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            SetWindowLong(handle, GwlExStyle, GetWindowLong(handle, GwlExStyle) | WsExNoActivate);
+            HwndSource.FromHwnd(handle)?.AddHook(WndProc);
+            Position();
+        };
+        LocationChanged += (_, _) => RememberBounds();
+        SizeChanged += (_, _) => RememberBounds();
+        Closed += (_, _) =>
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
+            _device.ReleaseAll(_layout);
+        };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
+        ApplyFrame();
+    }
+
+    public Guid LayoutId { get; }
+
+    public TouchPanelPlacement Placement { get; private set; }
+
+    /// <summary>Shows the layout again after it's been edited.</summary>
+    public void ShowLayout(TouchPanelLayout layout, TouchPanelDevice device)
+    {
+        _layout = layout;
+        _device = device;
+        Title = layout.Name;
+        _view.Show(layout, device);
+    }
+
+    /// <summary>Moves the panel to where placement says (another screen, full screen or not, on top or not).</summary>
+    public void ApplyPlacement(TouchPanelPlacement placement)
+    {
+        Placement = placement;
+        ApplyFrame();
+        Position();
+    }
+
+    private void ApplyFrame()
+    {
+        _positioning = true;
+        WindowStyle = Placement.FullScreen ? WindowStyle.None : WindowStyle.ToolWindow;
+        ResizeMode = Placement.FullScreen ? ResizeMode.NoResize : ResizeMode.CanResize;
+        Topmost = Placement.AlwaysOnTop;
+        _positioning = false;
+    }
+
+    /// <summary>The screen the placement names, or the main one if that screen isn't there.</summary>
+    private System.Windows.Forms.Screen TargetScreen() =>
+        System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == Placement.Screen)
+        ?? System.Windows.Forms.Screen.PrimaryScreen
+        ?? System.Windows.Forms.Screen.AllScreens[0];
+
+    private void Position()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == 0) return;
+        _positioning = true;
+        try
+        {
+            var screen = TargetScreen();
+            if (Placement.FullScreen)
+            {
+                // Screen and SetWindowPos both use this process's pixels, so the window lands
+                // exactly on the screen whatever its scaling.
+                var b = screen.Bounds;
+                SetWindowPos(handle, 0, b.X, b.Y, b.Width, b.Height, SwpNoZOrder | SwpNoActivate);
+            }
+            else if (Placement.Bounds is [var left, var top, var width, var height] && IsOnAScreen(left, top, width, height))
+            {
+                Left = left;
+                Top = top;
+                Width = width;
+                Height = height;
+            }
+            else
+            {
+                if (Width > 2000 || Height > 2000) { Width = 800; Height = 480; }
+                var area = screen.WorkingArea;
+                SetWindowPos(handle, 0, area.X + 40, area.Y + 40, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            }
+        }
+        finally
+        {
+            _positioning = false;
+        }
+        if (!Placement.FullScreen) RememberBounds();
+    }
+
+    /// <summary>True if a window here would be at least partly on some screen (WPF units).</summary>
+    private bool IsOnAScreen(double left, double top, double width, double height)
+    {
+        var scale = VisualTreeHelperDpi();
+        var rect = new System.Drawing.Rectangle((int)(left * scale), (int)(top * scale), (int)(width * scale), (int)(height * scale));
+        return System.Windows.Forms.Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(rect));
+    }
+
+    private double VisualTreeHelperDpi() => System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+
+    private void RememberBounds()
+    {
+        if (_positioning || Placement.FullScreen || !IsLoaded || WindowState != WindowState.Normal) return;
+        Placement.Bounds = [Left, Top, ActualWidth, ActualHeight];
+    }
+
+    private void DisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(Position);
+
+    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg == WmMouseActivate)
+        {
+            handled = true;
+            return MaNoActivate;
+        }
+        return 0;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+}

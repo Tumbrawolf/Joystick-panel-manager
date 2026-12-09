@@ -244,6 +244,9 @@ public sealed class ProfileStore
         }
         profile.KeyScreenSettings = Clean(profile.KeyScreenSettings);
         profile.Modes = Clean(profile.Modes).Where(m => !string.IsNullOrWhiteSpace(m.Name)).ToList();
+        profile.TouchPanels = Clean(profile.TouchPanels);
+        foreach (var panel in profile.TouchPanels) panel.Repair();
+        profile.TouchPanels = profile.TouchPanels.DistinctBy(p => p.Id).ToList();
     }
 
     /// <summary>A copy of the profile with every device's settings moved to another device ID, for

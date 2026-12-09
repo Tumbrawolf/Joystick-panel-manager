@@ -501,6 +501,133 @@
                 </DockPanel>
             </TabItem>
 
+            <!-- Touch Panels: buttons, toggles and sliders for a touch screen, each panel its own virtual input device -->
+            <TabItem x:Name="TouchTab" Header="Touch Panels">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1" Padding="8" Background="#F7F7F7">
+                        <StackPanel>
+                            <WrapPanel>
+                                <TextBlock Text="Panel:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchPanelCombo" Width="160" DisplayMemberPath="Name" Margin="0,0,4,0"
+                                          SelectionChanged="TouchPanelCombo_SelectionChanged" AutomationProperties.Name="Touch panel" />
+                                <TextBox x:Name="TouchPanelNameBox" Width="140" Margin="0,0,4,0" VerticalContentAlignment="Center"
+                                         TextChanged="TouchPanelNameBox_TextChanged" ToolTip="Rename this panel" AutomationProperties.Name="Panel name" />
+                                <Button Content="New panel" Click="TouchNewPanel_Click" Padding="8,2" Margin="0,0,4,0"
+                                        ToolTip="Start a new touch panel. Each panel is its own input device: its buttons and sliders show in Live Monitor and map to vJoy like a stick's." />
+                                <Button x:Name="TouchDuplicateButton" Content="Duplicate" Click="TouchDuplicatePanel_Click" Padding="8,2" Margin="0,0,4,0"
+                                        ToolTip="Copy this panel's layout into a new panel (its mappings aren't copied: the copy is a separate device)." />
+                                <Button x:Name="TouchDeleteButton" Content="Delete panel" Click="TouchDeletePanel_Click" Padding="8,2" Margin="0,0,16,0" />
+                                <TextBlock Text="Grid:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchColumnsCombo" Width="50" SelectionChanged="TouchGrid_SelectionChanged" Margin="0,0,2,0"
+                                          ToolTip="Columns: how many cells across" AutomationProperties.Name="Columns" />
+                                <TextBlock Text="×" VerticalAlignment="Center" Margin="0,0,2,0" />
+                                <ComboBox x:Name="TouchRowsCombo" Width="50" SelectionChanged="TouchGrid_SelectionChanged" Margin="0,0,12,0"
+                                          ToolTip="Rows: how many cells down" AutomationProperties.Name="Rows" />
+                                <TextBlock Text="Background:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchBackgroundCombo" Width="120" SelectionChanged="TouchBackground_SelectionChanged" Margin="0,0,12,0"
+                                          AutomationProperties.Name="Background colour" />
+                                <TextBlock Text="Spacing:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchGapCombo" Width="60" SelectionChanged="TouchGap_SelectionChanged"
+                                          ToolTip="Space between widgets, in pixels" AutomationProperties.Name="Spacing" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="Show on:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchScreenCombo" Width="220" SelectionChanged="TouchPlacement_Changed" Margin="0,0,8,0"
+                                          ToolTip="The screen this panel opens on - your touch screen" AutomationProperties.Name="Screen" />
+                                <CheckBox x:Name="TouchFullScreenCheck" Content="Full screen" VerticalAlignment="Center" Margin="0,0,8,0"
+                                          Checked="TouchPlacement_Changed" Unchecked="TouchPlacement_Changed"
+                                          ToolTip="Fill the screen with no frame. Untick for a window you can move and size (e.g. beside the game on one screen)." />
+                                <CheckBox x:Name="TouchTopmostCheck" Content="Always on top" VerticalAlignment="Center" Margin="0,0,8,0"
+                                          Checked="TouchPlacement_Changed" Unchecked="TouchPlacement_Changed"
+                                          ToolTip="Keep the panel above other windows, including a game in windowed mode." />
+                                <Button x:Name="TouchOpenButton" Content="Open panel" Click="TouchOpen_Click" Padding="8,2" Margin="0,0,16,0"
+                                        ToolTip="Show this panel on its screen. Touching it never takes the keyboard from the game. An open panel opens again when ClaudFlight starts." />
+                                <CheckBox x:Name="TouchEditToggle" Content="Edit layout" VerticalAlignment="Center" Margin="0,0,8,0" IsChecked="True"
+                                          Checked="TouchEditToggle_Changed" Unchecked="TouchEditToggle_Changed"
+                                          ToolTip="Pick widgets to change them, drag them to another cell, drag the yellow corner to resize. Untick to try the panel here with the mouse." />
+                                <TextBlock Text="Add:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <Button x:Name="TouchAddButtonButton" Content="Button" Click="TouchAddWidget_Click" Tag="Button" Padding="8,2" Margin="0,0,2,0"
+                                        ToolTip="A momentary button: pressed while touched" />
+                                <Button x:Name="TouchAddToggleButton" Content="Toggle" Click="TouchAddWidget_Click" Tag="Toggle" Padding="8,2" Margin="0,0,2,0"
+                                        ToolTip="Tap on, tap off: stays pressed (and lit) until tapped again" />
+                                <Button x:Name="TouchAddSliderButton" Content="Slider" Click="TouchAddWidget_Click" Tag="Slider" Padding="8,2" Margin="0,0,2,0"
+                                        ToolTip="A fader driving an axis (throttle, trim, flaps...)" />
+                                <Button x:Name="TouchAddLabelButton" Content="Label" Click="TouchAddWidget_Click" Tag="Label" Padding="8,2" Margin="0,0,16,0"
+                                        ToolTip="A heading or note - text only" />
+                                <Button x:Name="TouchAutoMapButton" Content="Map unmapped to vJoy..." Click="TouchAutoMap_Click" Padding="8,2" Margin="0,0,4,0"
+                                        ToolTip="Give every button, toggle and slider on this panel that does nothing yet the next free vJoy button or axis." />
+                                <ComboBox x:Name="TouchVJoyCombo" Width="90" AutomationProperties.Name="vJoy device for mapping"
+                                          ToolTip="The vJoy device 'Map unmapped' uses" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- The picked widget's settings -->
+                    <Border DockPanel.Dock="Right" Width="270" BorderBrush="#CCCCCC" BorderThickness="1,0,0,0" Background="#FAFAFA">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="10">
+                                <TextBlock x:Name="TouchPropsHint" TextWrapping="Wrap" Foreground="#444444" FontSize="11"
+                                           Text="Pick a widget on the panel to change it. Double-click an empty cell to add a button there." />
+                                <StackPanel x:Name="TouchWidgetProps" Visibility="Collapsed">
+                                    <TextBlock x:Name="TouchWidgetTitle" FontWeight="Bold" FontSize="14" Margin="0,0,0,8" />
+                                    <StackPanel x:Name="TouchKindRow" Margin="0,0,0,6">
+                                        <TextBlock Text="Type" FontSize="11" Foreground="#555555" />
+                                        <ComboBox x:Name="TouchKindCombo" SelectionChanged="TouchWidgetProp_Changed" AutomationProperties.Name="Type" />
+                                    </StackPanel>
+                                    <TextBlock Text="Text" FontSize="11" Foreground="#555555" />
+                                    <TextBox x:Name="TouchLabelBox" TextChanged="TouchWidgetProp_Changed" Margin="0,0,0,6" AutomationProperties.Name="Text" />
+                                    <TextBlock Text="Colour" FontSize="11" Foreground="#555555" />
+                                    <ComboBox x:Name="TouchColorCombo" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,0,6" AutomationProperties.Name="Colour" />
+                                    <TextBlock Text="Text size" FontSize="11" Foreground="#555555" />
+                                    <Slider x:Name="TouchTextScaleSlider" Minimum="0.5" Maximum="2" SmallChange="0.1" LargeChange="0.25" TickFrequency="0.25"
+                                            IsSnapToTickEnabled="True" ValueChanged="TouchTextScale_Changed" Margin="0,0,0,6" AutomationProperties.Name="Text size" />
+                                    <TextBlock Text="Cell (column, row) and size (across, down)" FontSize="11" Foreground="#555555" />
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <ComboBox x:Name="TouchColumnCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,2,0" AutomationProperties.Name="Column" />
+                                        <ComboBox x:Name="TouchRowCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,10,0" AutomationProperties.Name="Row" />
+                                        <ComboBox x:Name="TouchColumnSpanCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,2,0" AutomationProperties.Name="Cells across" />
+                                        <ComboBox x:Name="TouchRowSpanCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" AutomationProperties.Name="Cells down" />
+                                    </WrapPanel>
+                                    <StackPanel x:Name="TouchSliderProps">
+                                        <CheckBox x:Name="TouchVerticalCheck" Content="Up and down (untick for left to right)" Margin="0,0,0,6"
+                                                  Checked="TouchWidgetProp_Changed" Unchecked="TouchWidgetProp_Changed" />
+                                        <TextBlock Text="When let go" FontSize="11" Foreground="#555555" />
+                                        <ComboBox x:Name="TouchReturnCombo" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,0,6" AutomationProperties.Name="When let go" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="TouchInputProps" Margin="0,6,0,0">
+                                        <Separator Margin="0,0,0,6" />
+                                        <TextBlock x:Name="TouchInputName" FontSize="11" Foreground="#555555" TextWrapping="Wrap" />
+                                        <TextBlock Text="Does:" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                        <ItemsControl x:Name="TouchMappingsList" Margin="0,0,0,6">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="11" Margin="0,1" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <WrapPanel>
+                                            <Button Content="Map..." Click="TouchMap_Click" Padding="10,2" Margin="0,0,4,0"
+                                                    ToolTip="Choose what this does: vJoy buttons or axes, keyboard keys, key sequences, per mode or shift layer" />
+                                            <Button x:Name="TouchMapZonesButton" Content="Map zones..." Click="TouchMapZones_Click" Padding="10,2"
+                                                    ToolTip="Use stretches of the slider's travel as buttons (e.g. a detent at the top)" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                    <Button Content="Delete widget" Click="TouchDeleteWidget_Click" Padding="10,2" Margin="0,14,0,0" HorizontalAlignment="Left"
+                                            ToolTip="Take this widget off the panel, with its mappings (Undo brings it back)" />
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+
+                    <Grid Background="#3A3A3A">
+                        <TextBlock x:Name="TouchHintText" Foreground="#DDDDDD" FontSize="14" TextWrapping="Wrap" TextAlignment="Center"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" IsHitTestVisible="False"
+                                   Text="No touch panels yet. Click New panel to make one: lay out buttons, toggles and sliders, map them to vJoy, then open the panel on your touch screen." />
+                        <Viewbox x:Name="TouchPreviewBox" Margin="16" Stretch="Uniform" StretchDirection="Both" />
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+
             <!-- Calibration -->
             <TabItem Header="Calibration">
                 <DataGrid ItemsSource="{Binding CalibrationRows}" AutoGenerateColumns="False" CanUserAddRows="False" Margin="8">

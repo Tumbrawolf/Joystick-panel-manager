@@ -329,6 +329,10 @@ public sealed class Profile
 
     /// <summary>Say the mode's name aloud when it changes.</summary>
     public bool AnnounceModes { get; set; }
+
+    /// <summary>Touch screen panels: layouts of buttons, toggles and sliders, each its own
+    /// virtual input device (see TouchPanelLayout).</summary>
+    public List<TouchPanelLayout> TouchPanels { get; set; } = [];
 }
 
 /// <summary>One mapping mode: a name, and the control (or part of one, e.g. one position of a
