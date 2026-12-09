@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using ClaudFlight.App.ViewModels;
 using ClaudFlight.Core.Keyboard;
 using ClaudFlight.Core.Models;
+using ClaudFlight.Core.VJoy;
 using Microsoft.Win32;
 
 namespace ClaudFlight.App;
@@ -259,10 +260,43 @@ public partial class MainWindow
     internal bool IsVJoyTargetUsed(uint vjoyDeviceId, ControlKind kind, int index) =>
         _currentProfile.Bindings.Any(b => b.Target.VJoyDeviceId == vjoyDeviceId && b.Target.Kind == kind && b.Target.Index == index);
 
-    internal VJoyLimits GetVJoyLimits(uint vjoyDeviceId) => _vjoyManager.IsAvailable
-        ? new VJoyLimits(true, _vjoyManager.GetButtonCount(vjoyDeviceId), _vjoyManager.GetDiscretePovCount(vjoyDeviceId),
-            axis => _vjoyManager.AxisExists(vjoyDeviceId, axis))
-        : new VJoyLimits(false, 128, 4, _ => true);
+    internal VJoyLimits GetVJoyLimits(uint vjoyDeviceId)
+    {
+        if (!_vjoyManager.IsAvailable) return new VJoyLimits(false, 128, 4, _ => true);
+        // vJoy answers "yes" when asked about axes on a device that isn't enabled, so a device
+        // that isn't set up is treated as having nothing at all.
+        if (_vjoyManager.GetStatus(vjoyDeviceId) is not (VJoyDeviceStatus.Free or VJoyDeviceStatus.Owned or VJoyDeviceStatus.Busy))
+        {
+            return new VJoyLimits(true, 0, 0, _ => false, SetUp: false);
+        }
+        return new VJoyLimits(true, _vjoyManager.GetButtonCount(vjoyDeviceId), _vjoyManager.GetDiscretePovCount(vjoyDeviceId),
+            axis => _vjoyManager.AxisExists(vjoyDeviceId, axis));
+    }
+
+    /// <summary>All 16 vJoy devices as they are now, for a device dropdown.</summary>
+    internal IReadOnlyList<VJoyDeviceInfo> GetVJoyDevices()
+    {
+        var list = new List<VJoyDeviceInfo>();
+        for (uint id = 1; id <= VJoyDeviceInfo.MaxDevices; id++)
+        {
+            var mappings = _currentProfile.Bindings.Count(b => b.Target.VJoyDeviceId == id);
+            if (!_vjoyManager.IsAvailable)
+            {
+                list.Add(new VJoyDeviceInfo(id, VJoyDeviceStatus.Unknown, 0, 0, 0, mappings));
+                continue;
+            }
+            var status = _vjoyManager.GetStatus(id);
+            var setUp = status is VJoyDeviceStatus.Free or VJoyDeviceStatus.Owned;
+            list.Add(new VJoyDeviceInfo(id, status,
+                setUp ? _vjoyManager.GetButtonCount(id) : 0,
+                setUp ? Enum.GetValues<VJoyAxis>().Count(a => _vjoyManager.AxisExists(id, a)) : 0,
+                setUp ? _vjoyManager.GetDiscretePovCount(id) : 0,
+                mappings));
+        }
+        return list;
+    }
+
+    internal bool IsVJoyInstalled => _vjoyManager.IsAvailable;
 
     internal bool IsShiftControl(RemapSlot slot) =>
         _currentProfile.ShiftControl is { } shift && shift.DeviceGuid == slot.DeviceGuid && shift.Kind == slot.Kind &&

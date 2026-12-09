@@ -200,6 +200,13 @@ public partial class MainWindow
             var screens = System.Windows.Forms.Screen.AllScreens.Select((s, i) => new Choice<string?>(
                 $"Screen {i + 1} ({s.Bounds.Width}×{s.Bounds.Height}){(s.Primary ? " - main" : "")}", s.DeviceName)).ToList();
             TouchScreenCombo.ItemsSource = screens;
+
+            // What each vJoy device has can change in Configure vJoy, so it's listed afresh each time.
+            var vjoyPicked = (TouchVJoyCombo.SelectedItem as Choice<uint>)?.Value ?? 1;
+            var installed = IsVJoyInstalled;
+            var vjoyDevices = GetVJoyDevices().Select(d => new Choice<uint>(d.Describe(installed), d.Id)).ToList();
+            TouchVJoyCombo.ItemsSource = vjoyDevices;
+            TouchVJoyCombo.SelectedItem = vjoyDevices.First(c => c.Value == vjoyPicked);
         }
         finally
         {
@@ -223,8 +230,6 @@ public partial class MainWindow
             new("Springs to the middle", SliderReturn.Center),
             new("Springs to the start", SliderReturn.Minimum),
         };
-        TouchVJoyCombo.ItemsSource = Enumerable.Range(1, 16).Select(i => new Choice<uint>($"vJoy {i}", (uint)i)).ToList();
-        TouchVJoyCombo.SelectedIndex = 0;
     }
 
     /// <summary>Shows the picked panel: its settings in the bar, and its preview.</summary>
@@ -643,6 +648,12 @@ public partial class MainWindow
     {
         if (SelectedTouchPanel is not { } layout || TouchVJoyCombo.SelectedItem is not Choice<uint> vjoy) return;
         var limits = GetVJoyLimits(vjoy.Value);
+        if (!limits.SetUp)
+        {
+            MessageBox.Show(this, $"vJoy {vjoy.Value} isn't set up, so there's nothing on it to map to. Enable it in Configure vJoy (Start menu), "
+                + "or pick a vJoy device that's set up from the list next to this button.", "Map unmapped", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         var plan = TouchPanelAutoMap.Plan(_currentProfile, layout, vjoy.Value, limits.Available ? limits.Buttons : 128, a => !limits.Available || limits.HasAxis(a));
         var unmapped = layout.Widgets.Count(w => w.InputKind is not null
             && !_currentProfile.Bindings.Any(b => b.Source.DeviceGuid == layout.Id && b.Source.Kind == w.InputKind && b.Source.Index == w.Input)
@@ -663,7 +674,10 @@ public partial class MainWindow
         string Target(Binding b) => b.Target.Kind == ControlKind.Button ? $"button {b.Target.Index + 1}" : $"axis {(VJoyAxis)b.Target.Index}";
         var lines = plan.Take(12).Select(b => $"• {WidgetName(layout.Widgets.First(w => w.InputKind == b.Source.Kind && w.Input == b.Source.Index))} → vJoy {vjoy.Value} {Target(b)}");
         var more = plan.Count > 12 ? $"\n...and {plan.Count - 12} more." : "";
-        var left = unmapped > plan.Count ? $"\n\n{unmapped - plan.Count} can't be mapped: vJoy {vjoy.Value} has run out." : "";
+        var left = unmapped > plan.Count
+            ? $"\n\n{unmapped - plan.Count} can't be mapped: vJoy {vjoy.Value} has no free buttons or axes left for them (it has {limits.Buttons} button{(limits.Buttons == 1 ? "" : "s")}). "
+                + "Give it more in Configure vJoy, or map the rest to another vJoy device."
+            : "";
         var answer = MessageBox.Show(this, $"Map {plan.Count} widget{(plan.Count == 1 ? "" : "s")} to vJoy {vjoy.Value}?\n\n{string.Join("\n", lines)}{more}{left}",
             "Map unmapped", MessageBoxButton.OKCancel, MessageBoxImage.Question);
         if (answer != MessageBoxResult.OK) return;

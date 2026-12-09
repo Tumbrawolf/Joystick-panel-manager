@@ -556,7 +556,7 @@
                                         ToolTip="A heading or note - text only" />
                                 <Button x:Name="TouchAutoMapButton" Content="Map unmapped to vJoy..." Click="TouchAutoMap_Click" Padding="8,2" Margin="0,0,4,0"
                                         ToolTip="Give every button, toggle and slider on this panel that does nothing yet the next free vJoy button or axis." />
-                                <ComboBox x:Name="TouchVJoyCombo" Width="90" AutomationProperties.Name="vJoy device for mapping"
+                                <ComboBox x:Name="TouchVJoyCombo" Width="200" AutomationProperties.Name="vJoy device for mapping"
                                           ToolTip="The vJoy device 'Map unmapped' uses" />
                             </WrapPanel>
                         </StackPanel>
