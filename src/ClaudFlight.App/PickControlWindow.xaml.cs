@@ -92,7 +92,7 @@ public partial class PickControlWindow : Window
             {
                 var raw = pov.RawHundredthDegrees;
                 if (raw < 0) _baseline[(device.DeviceGuid, ControlKind.Pov, pov.Index)] = -1;
-                else if ( raw != _baseline.GetValueOrDefault((device.DeviceGuid, ControlKind.Pov, pov.Index), -1))
+                else if (raw != _baseline.GetValueOrDefault((device.DeviceGuid, ControlKind.Pov, pov.Index), -1))
                 {
                     Select(device, ControlKind.Pov, pov.Index, InputParts.FromPovDirection((int)Math.Round(raw / 9000.0) % 4));
                     return;

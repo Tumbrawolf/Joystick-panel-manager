@@ -67,10 +67,12 @@
                            ToolTip="Opens the download page for vJoy 2.2.2.0 (BrunnerInnovation), a signed build that installs on Windows 10 and 11. The older SourceForge vJoy often fails to install on Windows 11. Install it, run Configure vJoy once, then restart ClaudFlight.">
                     <Hyperlink NavigateUri="https://github.com/BrunnerInnovation/vJoy/releases" RequestNavigate="Hyperlink_RequestNavigate">Get vJoy for Windows 10/11</Hyperlink>
                 </TextBlock>
+                <Button Content="vJoy devices..." Click="VJoyDevices_Click" Padding="8,2" Margin="0,0,4,0"
+                        ToolTip="Switch vJoy devices on or off and set the buttons, axes and hats each has" />
                 <Button Content="Refresh Devices" Click="RefreshDevices_Click" Padding="8,2" />
                 <CheckBox x:Name="KeyboardInjectionToggle" Content="Keyboard keys on" VerticalAlignment="Center" FontWeight="Bold" Margin="16,0,0,0"
                           Checked="KeyboardInjectionToggle_Changed" Unchecked="KeyboardInjectionToggle_Changed"
-                          ToolTip="Lets mappings that send keyboard keys actually press them. Starts OFF every launch, on purpose: simulating real keyboard input is something some anti-cheat software flags, so only turn it on for games where that's fine. Also in the tray icon's menu." />
+                          ToolTip="Lets mappings that send keyboard keys actually press them. Starts OFF every launch, on purpose: simulating real keyboard input is something some anti-cheat software flags, so only turn it on for games where that's fine. A game running as administrator only gets keys from ClaudFlight if ClaudFlight runs as administrator too. Also in the tray icon's menu." />
                 <CheckBox x:Name="StartWithWindowsCheck" Content="Start with Windows" VerticalAlignment="Center" Margin="16,0,0,0"
                           Checked="StartWithWindows_Changed" Unchecked="StartWithWindows_Changed" />
                 <TextBlock x:Name="ModeStatusText" VerticalAlignment="Center" Margin="16,0,0,0" FontWeight="SemiBold" Foreground="#1565C0" Visibility="Collapsed"
@@ -122,20 +124,25 @@
                                         <Grid Cursor="SizeAll" ToolTip="Drag to reorder"
                                               PreviewMouseLeftButtonDown="DeviceCardHeader_PreviewMouseLeftButtonDown"
                                               MouseMove="DeviceCardHeader_MouseMove">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding DeviceName}" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                                <Button Content="Map all to vJoy..." Click="MapAllToVJoy_Click" Padding="4,0" FontSize="10" Margin="0,0,2,0"
+                                            <!-- The buttons wrap onto a second line rather than run off the card. -->
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Text="{Binding DeviceName}" FontSize="11" Foreground="Gray" TextTrimming="CharacterEllipsis" Margin="0,0,0,2" />
+                                            <WrapPanel Grid.Row="1">
+                                                <Button Content="Map all to vJoy..." Click="MapAllToVJoy_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
                                                         ToolTip="Map every control on this device that isn't mapped yet onto a vJoy device in one go - axes to the same-named vJoy axis where free, buttons and hats to the next free slots." />
-                                                <Button Content="Export" Click="ExportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,0"
+                                                <Button Content="Export" Click="ExportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
                                                         ToolTip="Save just this device's renames, calibration, and mappings to a .json file - for backup or sharing." />
-                                                <Button Content="Import" Click="ImportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,0"
+                                                <Button Content="Import" Click="ImportDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
                                                         ToolTip="Load a device export (from this or another device) and apply it to this device, merging into your current profile." />
-                                                <Button Content="Remove" Click="RemoveDevice_Click" Padding="4,0" FontSize="10" ToolTip="Hide this device" />
-                                            </StackPanel>
+                                                <Button Content="Presets" Click="DevicePresets_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
+                                                        ToolTip="Save this device's setup as a named preset, or load one: set a device up once and use it in every profile. Loading replaces this device's settings in the current profile only." />
+                                                <Button Content="Settings from..." Click="TakeSettingsFrom_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2"
+                                                        ToolTip="If this device came back without its mappings (it moved to another USB port, or two identical devices swapped), pick the saved device whose settings it should have. The two swap, so nothing is lost." />
+                                                <Button Content="Remove" Click="RemoveDevice_Click" Padding="4,0" FontSize="10" Margin="0,0,2,2" ToolTip="Hide this device" />
+                                            </WrapPanel>
                                         </Grid>
                                         <TextBox Text="{Binding Label, UpdateSourceTrigger=PropertyChanged}" FontWeight="Bold" Margin="0,0,0,8" />
 
@@ -255,7 +262,11 @@
                 <DockPanel>
                     <Border DockPanel.Dock="Top" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1" Padding="8" Background="#F7F7F7">
                         <StackPanel>
-                            <TextBlock TextWrapping="Wrap" Text="What your mappings are sending right now: the vJoy axes, buttons and hats a game sees, and the keyboard keys pressed. Move your controls to check them. Hover over anything to see what drives it." />
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="vJoy devices..." Click="VJoyDevices_Click" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Top"
+                                        ToolTip="Switch vJoy devices on or off and set the buttons, axes and hats each has" />
+                                <TextBlock TextWrapping="Wrap" Text="What your mappings are sending right now: the vJoy axes, buttons and hats a game sees, and the keyboard keys pressed. Move your controls to check them. Hover over anything to see what drives it." />
+                            </DockPanel>
                             <TextBlock x:Name="OutputVJoyNote" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="#B26A00" Visibility="Collapsed"
                                        Text="vJoy isn't installed, so games can't see this yet - it shows what they would see once it is." />
                         </StackPanel>
@@ -495,6 +506,135 @@
                                 </Style>
                             </ItemsControl.ItemContainerStyle>
                         </ItemsControl>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Touch Panels: buttons, toggles and sliders for a touch screen, each panel its own virtual input device -->
+            <TabItem x:Name="TouchTab" Header="Touch Panels">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1" Padding="8" Background="#F7F7F7">
+                        <StackPanel>
+                            <WrapPanel>
+                                <TextBlock Text="Panel:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchPanelCombo" Width="160" DisplayMemberPath="Name" Margin="0,0,4,0"
+                                          SelectionChanged="TouchPanelCombo_SelectionChanged" AutomationProperties.Name="Touch panel" />
+                                <TextBox x:Name="TouchPanelNameBox" Width="140" Margin="0,0,4,0" VerticalContentAlignment="Center"
+                                         TextChanged="TouchPanelNameBox_TextChanged" ToolTip="Rename this panel" AutomationProperties.Name="Panel name" />
+                                <Button Content="New panel" Click="TouchNewPanel_Click" Padding="8,2" Margin="0,0,4,0"
+                                        ToolTip="Start a new touch panel. Each panel is its own input device: its buttons and sliders show in Live Monitor and map to vJoy like a stick's." />
+                                <Button x:Name="TouchDuplicateButton" Content="Duplicate" Click="TouchDuplicatePanel_Click" Padding="8,2" Margin="0,0,4,0"
+                                        ToolTip="Copy this panel's layout into a new panel (its mappings aren't copied: the copy is a separate device)." />
+                                <Button x:Name="TouchDeleteButton" Content="Delete panel" Click="TouchDeletePanel_Click" Padding="8,2" Margin="0,0,16,0" />
+                                <TextBlock Text="Grid:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchColumnsCombo" Width="50" SelectionChanged="TouchGrid_SelectionChanged" Margin="0,0,2,0"
+                                          ToolTip="Columns: how many cells across" AutomationProperties.Name="Columns" />
+                                <TextBlock Text="×" VerticalAlignment="Center" Margin="0,0,2,0" />
+                                <ComboBox x:Name="TouchRowsCombo" Width="50" SelectionChanged="TouchGrid_SelectionChanged" Margin="0,0,12,0"
+                                          ToolTip="Rows: how many cells down" AutomationProperties.Name="Rows" />
+                                <TextBlock Text="Background:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchBackgroundCombo" Width="120" SelectionChanged="TouchBackground_SelectionChanged" Margin="0,0,12,0"
+                                          AutomationProperties.Name="Background colour" />
+                                <TextBlock Text="Spacing:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchGapCombo" Width="60" SelectionChanged="TouchGap_SelectionChanged"
+                                          ToolTip="Space between widgets, in pixels" AutomationProperties.Name="Spacing" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="Show on:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <ComboBox x:Name="TouchScreenCombo" Width="220" SelectionChanged="TouchPlacement_Changed" Margin="0,0,8,0"
+                                          ToolTip="The screen this panel opens on - your touch screen" AutomationProperties.Name="Screen" />
+                                <CheckBox x:Name="TouchFullScreenCheck" Content="Full screen" VerticalAlignment="Center" Margin="0,0,8,0"
+                                          Checked="TouchPlacement_Changed" Unchecked="TouchPlacement_Changed"
+                                          ToolTip="Fill the screen with no frame. Untick for a window you can move and size (e.g. beside the game on one screen)." />
+                                <CheckBox x:Name="TouchTopmostCheck" Content="Always on top" VerticalAlignment="Center" Margin="0,0,8,0"
+                                          Checked="TouchPlacement_Changed" Unchecked="TouchPlacement_Changed"
+                                          ToolTip="Keep the panel above other windows, including a game in windowed mode." />
+                                <Button x:Name="TouchOpenButton" Content="Open panel" Click="TouchOpen_Click" Padding="8,2" Margin="0,0,16,0"
+                                        ToolTip="Show this panel on its screen. Touching it never takes the keyboard from the game. An open panel opens again when ClaudFlight starts." />
+                                <CheckBox x:Name="TouchEditToggle" Content="Edit layout" VerticalAlignment="Center" Margin="0,0,8,0" IsChecked="True"
+                                          Checked="TouchEditToggle_Changed" Unchecked="TouchEditToggle_Changed"
+                                          ToolTip="Pick widgets to change them, drag them to another cell, drag the yellow corner to resize. Untick to try the panel here with the mouse." />
+                                <TextBlock Text="Add:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <Button x:Name="TouchAddButtonButton" Content="Button" Click="TouchAddWidget_Click" Tag="Button" Padding="8,2" Margin="0,0,2,0"
+                                        ToolTip="A momentary button: pressed while touched" />
+                                <Button x:Name="TouchAddToggleButton" Content="Toggle" Click="TouchAddWidget_Click" Tag="Toggle" Padding="8,2" Margin="0,0,2,0"
+                                        ToolTip="Tap on, tap off: stays pressed (and lit) until tapped again" />
+                                <Button x:Name="TouchAddSliderButton" Content="Slider" Click="TouchAddWidget_Click" Tag="Slider" Padding="8,2" Margin="0,0,2,0"
+                                        ToolTip="A fader driving an axis (throttle, trim, flaps...)" />
+                                <Button x:Name="TouchAddLabelButton" Content="Label" Click="TouchAddWidget_Click" Tag="Label" Padding="8,2" Margin="0,0,16,0"
+                                        ToolTip="A heading or note - text only" />
+                                <Button x:Name="TouchAutoMapButton" Content="Map unmapped to vJoy..." Click="TouchAutoMap_Click" Padding="8,2" Margin="0,0,4,0"
+                                        ToolTip="Give every button, toggle and slider on this panel that does nothing yet the next free vJoy button or axis." />
+                                <ComboBox x:Name="TouchVJoyCombo" Width="200" AutomationProperties.Name="vJoy device for mapping"
+                                          ToolTip="The vJoy device 'Map unmapped' uses" />
+                                <Button Content="..." Click="VJoyDevices_Click" Padding="6,0" Margin="2,0,0,0"
+                                        ToolTip="vJoy devices: switch them on or off, set what each has" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- The picked widget's settings -->
+                    <Border DockPanel.Dock="Right" Width="270" BorderBrush="#CCCCCC" BorderThickness="1,0,0,0" Background="#FAFAFA">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="10">
+                                <TextBlock x:Name="TouchPropsHint" TextWrapping="Wrap" Foreground="#444444" FontSize="11"
+                                           Text="Pick a widget on the panel to change it. Double-click an empty cell to add a button there." />
+                                <StackPanel x:Name="TouchWidgetProps" Visibility="Collapsed">
+                                    <TextBlock x:Name="TouchWidgetTitle" FontWeight="Bold" FontSize="14" Margin="0,0,0,8" />
+                                    <StackPanel x:Name="TouchKindRow" Margin="0,0,0,6">
+                                        <TextBlock Text="Type" FontSize="11" Foreground="#555555" />
+                                        <ComboBox x:Name="TouchKindCombo" SelectionChanged="TouchWidgetProp_Changed" AutomationProperties.Name="Type" />
+                                    </StackPanel>
+                                    <TextBlock Text="Text" FontSize="11" Foreground="#555555" />
+                                    <TextBox x:Name="TouchLabelBox" TextChanged="TouchWidgetProp_Changed" Margin="0,0,0,6" AutomationProperties.Name="Text" />
+                                    <TextBlock Text="Colour" FontSize="11" Foreground="#555555" />
+                                    <ComboBox x:Name="TouchColorCombo" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,0,6" AutomationProperties.Name="Colour" />
+                                    <TextBlock Text="Text size" FontSize="11" Foreground="#555555" />
+                                    <Slider x:Name="TouchTextScaleSlider" Minimum="0.5" Maximum="2" SmallChange="0.1" LargeChange="0.25" TickFrequency="0.25"
+                                            IsSnapToTickEnabled="True" ValueChanged="TouchTextScale_Changed" Margin="0,0,0,6" AutomationProperties.Name="Text size" />
+                                    <TextBlock Text="Cell (column, row) and size (across, down)" FontSize="11" Foreground="#555555" />
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <ComboBox x:Name="TouchColumnCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,2,0" AutomationProperties.Name="Column" />
+                                        <ComboBox x:Name="TouchRowCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,10,0" AutomationProperties.Name="Row" />
+                                        <ComboBox x:Name="TouchColumnSpanCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,2,0" AutomationProperties.Name="Cells across" />
+                                        <ComboBox x:Name="TouchRowSpanCombo" Width="48" SelectionChanged="TouchWidgetProp_Changed" AutomationProperties.Name="Cells down" />
+                                    </WrapPanel>
+                                    <StackPanel x:Name="TouchSliderProps">
+                                        <CheckBox x:Name="TouchVerticalCheck" Content="Up and down (untick for left to right)" Margin="0,0,0,6"
+                                                  Checked="TouchWidgetProp_Changed" Unchecked="TouchWidgetProp_Changed" />
+                                        <TextBlock Text="When let go" FontSize="11" Foreground="#555555" />
+                                        <ComboBox x:Name="TouchReturnCombo" SelectionChanged="TouchWidgetProp_Changed" Margin="0,0,0,6" AutomationProperties.Name="When let go" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="TouchInputProps" Margin="0,6,0,0">
+                                        <Separator Margin="0,0,0,6" />
+                                        <TextBlock x:Name="TouchInputName" FontSize="11" Foreground="#555555" TextWrapping="Wrap" />
+                                        <TextBlock Text="Does:" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                        <ItemsControl x:Name="TouchMappingsList" Margin="0,0,0,6">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="11" Margin="0,1" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <WrapPanel>
+                                            <Button Content="Map..." Click="TouchMap_Click" Padding="10,2" Margin="0,0,4,0"
+                                                    ToolTip="Choose what this does: vJoy buttons or axes, keyboard keys, key sequences, per mode or shift layer" />
+                                            <Button x:Name="TouchMapZonesButton" Content="Map zones..." Click="TouchMapZones_Click" Padding="10,2"
+                                                    ToolTip="Use stretches of the slider's travel as buttons (e.g. a detent at the top)" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                    <Button Content="Delete widget" Click="TouchDeleteWidget_Click" Padding="10,2" Margin="0,14,0,0" HorizontalAlignment="Left"
+                                            ToolTip="Take this widget off the panel, with its mappings (Undo brings it back)" />
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+
+                    <Grid Background="#3A3A3A">
+                        <TextBlock x:Name="TouchHintText" Foreground="#DDDDDD" FontSize="14" TextWrapping="Wrap" TextAlignment="Center"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" IsHitTestVisible="False"
+                                   Text="No touch panels yet. Click New panel to make one: lay out buttons, toggles and sliders, map them to vJoy, then open the panel on your touch screen." />
+                        <Viewbox x:Name="TouchPreviewBox" Margin="16" Stretch="Uniform" StretchDirection="Both" />
                     </Grid>
                 </DockPanel>
             </TabItem>
@@ -762,6 +902,119 @@
                         </DockPanel>
                     </GroupBox>
                 </Grid>
+            </TabItem>
+
+            <!-- X-keys: program what each key of an original P.I. Engineering X-keys sends -->
+            <TabItem x:Name="XKeysTab" Header="X-keys">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1" Padding="8" Background="#F7F7F7">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap"
+                                       Text="Set what each key on a P.I. Engineering X-keys (20 keys) sends, then write it to the pad - it keeps it even when unplugged. To read or write, flip the switch on the pad up (the red light comes on); flip it back down to use the keys." />
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock x:Name="XKeysStatusText" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0" Text="Checking for the X-keys..." />
+                                <Button x:Name="XKeysReadButton" Content="Read from pad" Click="XKeysRead_Click" Padding="8,2" Margin="0,0,6,0"
+                                        ToolTip="Load what's stored on the pad into the keys below (switch up)." />
+                                <Button x:Name="XKeysWriteButton" Content="Write to pad" Click="XKeysWrite_Click" Padding="8,2" Margin="0,0,16,0" FontWeight="Bold"
+                                        ToolTip="Replace every key on the pad with the keys below, then read them back to check (switch up). What the pad had is saved to a backup first." />
+                                <Button Content="Original keys" Click="XKeysOriginal_Click" Padding="8,2" Margin="0,0,6,0"
+                                        ToolTip="Set the keys below to what the pad came with: each key types its label, e.g. A1 types a1. (Write to pad to put them on it.)" />
+                                <Button Content="Game-safe keys" Click="XKeysGameSafe_Click" Padding="8,2" Margin="0,0,6,0"
+                                        ToolTip="Set every key to its own Ctrl+Alt+Shift combination that games don't use (A1 = Ctrl+Alt+Shift+F1, and so on), so the keys do nothing in games and can be mapped in ClaudFlight. (Write to pad to put them on it.)" />
+                                <Button Content="Load backup..." Click="XKeysLoadBackup_Click" Padding="8,2" Margin="0,0,6,0"
+                                        ToolTip="Set the keys below from a backup made before an earlier write. (Write to pad to put them on it.)" />
+                                <Button Content="Open backup folder" Click="XKeysOpenBackups_Click" Padding="8,2"
+                                        ToolTip="Show the folder where ClaudFlight saves what the pad had before each write." />
+                            </WrapPanel>
+                            <TextBlock x:Name="XKeysProgressText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="Gray" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom" BorderBrush="#CCCCCC" BorderThickness="0,1,0,0" Padding="8" Background="#F7F7F7">
+                        <StackPanel>
+                            <TextBlock Text="Using the pad (switch down)" FontWeight="Bold" />
+                            <TextBlock x:Name="XKeysDirectText" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock x:Name="XKeysReadoutText" Margin="0,6,0,0" TextWrapping="Wrap" FontWeight="SemiBold"
+                                       Text="Press a key on the pad (switch down) to see what it sends." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border DockPanel.Dock="Right" Width="330" BorderBrush="#CCCCCC" BorderThickness="1,0,0,0" Padding="10">
+                        <StackPanel x:Name="XKeysEditor">
+                            <TextBlock x:Name="XKeysEditorTitle" FontWeight="Bold" FontSize="14" Margin="0,0,0,8" />
+                            <RadioButton x:Name="XKeysNothingRadio" Content="Nothing" GroupName="XKeysAction" Checked="XKeysAction_Checked" Margin="0,0,0,6" />
+                            <RadioButton x:Name="XKeysHoldRadio" Content="Hold a key" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                       Text="Held down for as long as the X-key is: one key or combination, e.g. F, Ctrl+F, Shift+Numpad 5. Best for games and ClaudFlight mappings." />
+                            <RadioButton x:Name="XKeysTypeRadio" Content="Type a sequence" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                       Text="Typed once when the X-key is pressed: steps separated by commas, keys pressed together joined with +, e.g. Ctrl+L, wait 200, Enter." />
+                            <StackPanel x:Name="XKeysLayerKeyChoices">
+                                <RadioButton x:Name="XKeysShiftRadio" Content="Layer 2 while held" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                                <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                           Text="While this key is held, the other keys send what they're set to on layer 2. It sends nothing itself." />
+                                <RadioButton x:Name="XKeysToggleRadio" Content="Layer 2 on/off" GroupName="XKeysAction" Checked="XKeysAction_Checked" />
+                                <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="20,0,0,6"
+                                           Text="Each press switches the other keys between layer 1 and layer 2." />
+                            </StackPanel>
+                            <TextBox x:Name="XKeysTextBox" TextChanged="XKeysText_Changed" Margin="0,4,0,0" Padding="2"
+                                     AutomationProperties.Name="Keys to send" />
+                            <TextBlock x:Name="XKeysErrorText" Foreground="#C62828" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock x:Name="XKeysRawText" TextWrapping="Wrap" Foreground="#B26A00" Margin="0,8,0,0" Visibility="Collapsed" />
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,12,0,0"
+                                       Text="The pad can send letters, numbers, F1-F12, the keypad, arrows and editing keys, Scroll Lock, Pause and Menu, with Ctrl, Shift and Alt - not F13-F24 or media keys." />
+                        </StackPanel>
+                    </Border>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                        <StackPanel Margin="12">
+                            <WrapPanel Margin="3,0,0,8">
+                                <RadioButton x:Name="XKeysLayer1Radio" Content="Layer 1" GroupName="XKeysLayer" IsChecked="True" Checked="XKeysLayer_Checked" Margin="0,0,16,0"
+                                             ToolTip="What the keys send normally." />
+                                <RadioButton x:Name="XKeysLayer2Radio" Content="Layer 2" GroupName="XKeysLayer" Checked="XKeysLayer_Checked"
+                                             ToolTip="What the keys send while a layer key (set on layer 1) has switched to layer 2." />
+                            </WrapPanel>
+                            <ItemsControl ItemsSource="{Binding XKeysKeys}" HorizontalAlignment="Left">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="4" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:XKeysKeyViewModel}">
+                                        <Button Click="XKeysKey_Click" Width="150" Height="62" Margin="3" Padding="4" HorizontalContentAlignment="Stretch"
+                                                ToolTip="{Binding Summary}" AutomationProperties.Name="{Binding Label}">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="#F2F2F2" />
+                                                    <Setter Property="BorderBrush" Value="#AAAAAA" />
+                                                    <Setter Property="BorderThickness" Value="1" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasError}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="#C62828" />
+                                                            <Setter Property="BorderThickness" Value="2" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background" Value="#D6E8FA" />
+                                                            <Setter Property="BorderBrush" Value="#1565C0" />
+                                                            <Setter Property="BorderThickness" Value="2" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Label}" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="32" FontSize="11" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="3,8,0,0" MaxWidth="620" HorizontalAlignment="Left"
+                                       Text="Rows A-E, columns 1-4, named after the keys the pad came with (A1 typed a1). Click a key to change it. Layer 2 is only used if a key on layer 1 is set to switch layers." />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </TabItem>
         </TabControl>
     </DockPanel>

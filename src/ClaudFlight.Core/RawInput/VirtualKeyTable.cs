@@ -78,6 +78,11 @@ internal static class VirtualKeyTable
         Add(0xA4, "Left Alt");
         Add(0xA5, "Right Alt");
 
+        // Added later - kept at the end so existing button numbers don't move.
+        Add(0x91, "Scroll Lock");
+        Add(0x13, "Pause");
+        Add(0x5D, "Menu");
+
         return entries.ToArray();
     }
 }

@@ -80,7 +80,13 @@ public class ModelCopyTests
             Trigger = PressTrigger.LongPress,
             Shifted = true,
         };
-        var keys = new KeyBinding { Source = new InputRef(from, ControlKind.Button, 1), VirtualKeyCode = 0x47, Sequence = [new KeyStep { Keys = [0x47] }, new KeyStep { WaitMs = 30 }], TapOnRelease = true };
+        var keys = new KeyBinding
+        {
+            Source = new InputRef(from, ControlKind.Button, 1),
+            VirtualKeyCode = 0x47,
+            Sequence = [new KeyStep { Keys = [0x47] }, new KeyStep { WaitMs = 30 }],
+            TapOnRelease = true,
+        };
 
         var copy = ModelCopy.WithSourceDevice(binding, to);
         var keyCopy = ModelCopy.WithSourceDevice(keys, to);
@@ -117,6 +123,19 @@ public sealed class StartupRegistrationTests : IDisposable
         startup.Disable();
         Assert.False(startup.IsEnabled);
         startup.Disable(); // already off: fine
+    }
+}
+
+public class VJoyDllTests
+{
+    [Fact]
+    public void Finds_the_dll_in_vjoys_own_folder()
+    {
+        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "vJoy", "x64", "vJoyInterface.dll");
+        if (!File.Exists(installed)) return; // vJoy isn't installed here (as on the GitHub build machine)
+
+        using var vjoy = new ClaudFlight.Core.VJoy.VJoyManager();
+        Assert.DoesNotContain("not found", vjoy.UnavailableReason ?? "");
     }
 }
 

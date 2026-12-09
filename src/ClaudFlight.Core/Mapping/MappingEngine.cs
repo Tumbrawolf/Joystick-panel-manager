@@ -127,7 +127,7 @@ public sealed class MappingEngine
     {
         _deviceSource = deviceSource;
         _vjoy = vjoy;
-        _keys = keys ?? new SendInputKeyOutput();
+        _keys = new StartMenuGuard(keys ?? new SendInputKeyOutput());
         if (clock is null)
         {
             var stopwatch = Stopwatch.StartNew();

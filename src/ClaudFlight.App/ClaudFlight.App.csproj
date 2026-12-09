@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\ClaudFlight.Core\ClaudFlight.Core.csproj" />
@@ -12,6 +12,13 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF's own touch support is off: touch panel windows read touches straight from Windows
+         (WM_POINTER, see TouchPanelWindow) so they're never turned into mouse clicks that move the
+         pointer or take focus from a game. Elsewhere in the app a touch simply acts as the mouse. -->
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupport" Value="true" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- UseWindowsForms pulls in global usings for these that collide with WPF's own

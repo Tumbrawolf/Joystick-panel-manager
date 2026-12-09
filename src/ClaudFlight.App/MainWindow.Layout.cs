@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using ClaudFlight.App.ViewModels;
 using ClaudFlight.Core.Keyboard;
 using ClaudFlight.Core.Models;
+using ClaudFlight.Core.VJoy;
 using Microsoft.Win32;
 
 namespace ClaudFlight.App;
@@ -106,7 +107,9 @@ public partial class MainWindow
 
         LayoutHintText.Text =
             !hasPage ? "Click \"New page\" to start a layout, then \"Set background...\" to load a picture of your controls."
-            : _layoutPage!.Background is null && LayoutItems.Count == 0 ? "Click \"Set background...\" (or drop a picture file here) to load a picture of your controls, then tick \"Edit layout\" and drag controls onto it."
+            : _layoutPage!.Background is null && LayoutItems.Count == 0
+                ? "Click \"Set background...\" (or drop a picture file here) to load a picture of your controls, "
+                  + "then tick \"Edit layout\" and drag controls onto it."
             : LayoutItems.Count == 0 && !_isLayoutEditing ? "Tick \"Edit layout\" to place controls on the picture."
             : "";
 
@@ -257,10 +260,63 @@ public partial class MainWindow
     internal bool IsVJoyTargetUsed(uint vjoyDeviceId, ControlKind kind, int index) =>
         _currentProfile.Bindings.Any(b => b.Target.VJoyDeviceId == vjoyDeviceId && b.Target.Kind == kind && b.Target.Index == index);
 
-    internal VJoyLimits GetVJoyLimits(uint vjoyDeviceId) => _vjoyManager.IsAvailable
-        ? new VJoyLimits(true, _vjoyManager.GetButtonCount(vjoyDeviceId), _vjoyManager.GetDiscretePovCount(vjoyDeviceId),
-            axis => _vjoyManager.AxisExists(vjoyDeviceId, axis))
-        : new VJoyLimits(false, 128, 4, _ => true);
+    internal VJoyLimits GetVJoyLimits(uint vjoyDeviceId)
+    {
+        if (!_vjoyManager.IsAvailable) return new VJoyLimits(false, 128, 4, _ => true);
+        // vJoy answers "yes" when asked about axes on a device that isn't enabled, so a device
+        // that isn't set up is treated as having nothing at all.
+        if (_vjoyManager.GetStatus(vjoyDeviceId) is not (VJoyDeviceStatus.Free or VJoyDeviceStatus.Owned or VJoyDeviceStatus.Busy))
+        {
+            return new VJoyLimits(true, 0, 0, _ => false, SetUp: false);
+        }
+        return new VJoyLimits(true, _vjoyManager.GetButtonCount(vjoyDeviceId), _vjoyManager.GetDiscretePovCount(vjoyDeviceId),
+            axis => _vjoyManager.AxisExists(vjoyDeviceId, axis));
+    }
+
+    /// <summary>All 16 vJoy devices as they are now, for a device dropdown.</summary>
+    internal IReadOnlyList<VJoyDeviceInfo> GetVJoyDevices()
+    {
+        var list = new List<VJoyDeviceInfo>();
+        for (uint id = 1; id <= VJoyDeviceInfo.MaxDevices; id++)
+        {
+            var mappings = _currentProfile.Bindings.Count(b => b.Target.VJoyDeviceId == id);
+            if (!_vjoyManager.IsAvailable)
+            {
+                list.Add(new VJoyDeviceInfo(id, VJoyDeviceStatus.Unknown, 0, 0, 0, mappings));
+                continue;
+            }
+            var status = _vjoyManager.GetStatus(id);
+            var setUp = status is VJoyDeviceStatus.Free or VJoyDeviceStatus.Owned;
+            list.Add(new VJoyDeviceInfo(id, status,
+                setUp ? _vjoyManager.GetButtonCount(id) : 0,
+                setUp ? Enum.GetValues<VJoyAxis>().Count(a => _vjoyManager.AxisExists(id, a)) : 0,
+                setUp ? _vjoyManager.GetDiscretePovCount(id) : 0,
+                mappings));
+        }
+        return list;
+    }
+
+    internal bool IsVJoyInstalled => _vjoyManager.IsAvailable;
+
+    internal VJoyDeviceSetup ReadVJoySetup(uint id) => _vjoyManager.ReadSetup(id);
+
+    internal VJoyDeviceStatus VJoyStatus(uint id) => _vjoyManager.GetStatus(id);
+
+    internal VJoyNeeds VJoyNeedsFor(uint id) => VJoyNeeds.For(_currentProfile, id);
+
+    /// <summary>Lets go of every vJoy device (so vJoy's setup tool can change them).</summary>
+    internal void ReleaseVJoy() => _engine.LoadProfile(new Profile());
+
+    /// <summary>Takes back the vJoy devices the profile's mappings use.</summary>
+    internal void ReacquireVJoy() => _engine.LoadProfile(_currentProfile);
+
+    /// <summary>vJoy's devices were set up afresh: show what they have now.</summary>
+    internal void VJoyDevicesChanged() => RefreshDevices();
+
+    /// <summary>Opens the vJoy devices window (over owner, if given).</summary>
+    internal void ShowVJoyDevices(Window? owner = null) => new VJoyDevicesWindow(this, owner).ShowDialog();
+
+    private void VJoyDevices_Click(object sender, RoutedEventArgs e) => ShowVJoyDevices();
 
     internal bool IsShiftControl(RemapSlot slot) =>
         _currentProfile.ShiftControl is { } shift && shift.DeviceGuid == slot.DeviceGuid && shift.Kind == slot.Kind &&
@@ -400,6 +456,8 @@ public partial class MainWindow
         if (ReferenceEquals(MainTabs.SelectedItem, LayoutTab)) RebuildLayoutMarkers();
         else if (ReferenceEquals(MainTabs.SelectedItem, MappingsTab)) RebuildMappingList();
         else if (ReferenceEquals(MainTabs.SelectedItem, OutputTab)) RebuildOutputView();
+        else if (ReferenceEquals(MainTabs.SelectedItem, XKeysTab)) ShowXKeysTab();
+        else if (ReferenceEquals(MainTabs.SelectedItem, TouchTab)) RebuildTouchTab();
         else if (ReferenceEquals(MainTabs.SelectedItem, ProfilesTab))
         {
             RefreshProfileList();
@@ -448,11 +506,20 @@ public partial class MainWindow
         SetLayoutBackground(dialog.FileName);
     }
 
+    private const long MaxBackgroundBytes = 20L * 1024 * 1024;
+
     private void SetLayoutBackground(string path)
     {
         byte[] bytes;
         try
         {
+            // Pictures are stored inside the profile, so keep them to a sensible size.
+            if (new FileInfo(path).Length > MaxBackgroundBytes)
+            {
+                MessageBox.Show(this, $"That file is too big for a background (over {MaxBackgroundBytes / (1024 * 1024)} MB). Save it smaller and try again.",
+                    "Set background", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
             bytes = File.ReadAllBytes(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

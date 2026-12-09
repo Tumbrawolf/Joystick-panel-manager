@@ -32,6 +32,10 @@ public sealed class PhysicalDevice : IPhysicalDevice
     public int PovCount { get; }
     public IReadOnlyList<AxisType> PresentAxes => _presentAxes;
 
+    /// <summary>Windows' device path for the stick (its HID interface), or null if DirectInput
+    /// won't say. It includes the USB port for devices without a serial number.</summary>
+    public string? HardwarePath { get; }
+
     /// <summary>False for HID interfaces that expose buttons/axes but aren't actually game
     /// controllers - e.g. a gaming mouse's macro/RGB control channel, or a headset's volume
     /// buttons. Detected by the device's top-level HID collection usage: real controllers report
@@ -54,6 +58,9 @@ public sealed class PhysicalDevice : IPhysicalDevice
 
         _device.SetCooperativeLevel(windowHandle, CooperativeLevel.NonExclusive | CooperativeLevel.Background);
         _device.SetDataFormat<RawJoystickState>();
+
+        try { HardwarePath = _device.Properties.InterfacePath; }
+        catch (SharpGen.Runtime.SharpGenException) { /* not a HID device: it just won't be re-matched */ }
 
         var caps = _device.Capabilities;
         ButtonCount = caps.ButtonCount;

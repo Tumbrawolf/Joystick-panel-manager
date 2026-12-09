@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using ClaudFlight.Core.Keyboard;
 using ClaudFlight.Core.Mapping;
 using ClaudFlight.Core.Models;
+using ClaudFlight.Core.VJoy;
 
 namespace ClaudFlight.App;
 
@@ -30,8 +31,9 @@ public sealed record RemapOutput(string Description, object Source, bool Shifted
 }
 
 /// <summary>What the connected vJoy device offers, or Available = false when vJoy isn't installed
-/// (in which case every slot is offered).</summary>
-public sealed record VJoyLimits(bool Available, int Buttons, int Hats, Func<VJoyAxis, bool> HasAxis);
+/// (in which case every slot is offered). SetUp = false: vJoy is installed but this device isn't
+/// enabled in Configure vJoy, so it has nothing.</summary>
+public sealed record VJoyLimits(bool Available, int Buttons, int Hats, Func<VJoyAxis, bool> HasAxis, bool SetUp = true);
 
 /// <summary>Shows and edits everything one input does - vJoy outputs, simulated keys, axis nudges,
 /// in the normal or shifted layer - opened by clicking its marker on the Layout tab. Changes apply
@@ -78,7 +80,8 @@ public partial class RemapWindow : Window
             (ControlKind.Axis, InputPart.Whole) => "The whole axis, passed straight through to a vJoy axis. To use either end of its travel as a button or key, use its + and − markers instead.",
             (_, InputPart.Up or InputPart.Right or InputPart.Down or InputPart.Left) => "One direction of the hat, acting as a button. Pushing it diagonally presses both neighbouring directions.",
             (_, InputPart.Positive or InputPart.Negative) => "One end of the axis's travel, acting as a button: it counts as pressed once the axis is pushed past the point below.",
-            (_, InputPart.Zone) => "Stretches of the axis's travel, each acting as a button while the axis is inside it - e.g. 0-5% for idle cut-off or 95-100% for afterburner. Add one output per zone.",
+            (_, InputPart.Zone) => "Stretches of the axis's travel, each acting as a button while the axis is inside it - "
+                + "e.g. 0-5% for idle cut-off or 95-100% for afterburner. Add one output per zone.",
             _ => "A button: it can press vJoy buttons and/or keyboard keys, or move a vJoy axis - as many as you like at once.",
         };
 
@@ -112,6 +115,7 @@ public partial class RemapWindow : Window
             RefreshZoneLive();
         }
         OutputTypeCombo.ItemsSource = types;
+        FillVJoyDevices(1);
         KeyCombo.ItemsSource = KeyCatalog.Keys;
         KeyCombo.SelectedIndex = 0;
         NudgeCombo.ItemsSource = new List<Option<AxisNudge>>
@@ -365,12 +369,33 @@ public partial class RemapWindow : Window
         NudgeAmountBox.Text = setTo ? "50" : perPress ? "5" : "50";
     }
 
-    private void VJoyIdBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void VJoyIdCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (IsLoaded) RefreshTargets();
     }
 
-    private bool TryGetVJoyId(out uint id) => uint.TryParse(VJoyIdBox.Text.Trim(), out id) && id is >= 1 and <= 16;
+    private void VJoyDevices_Click(object sender, RoutedEventArgs e)
+    {
+        TryGetVJoyId(out var id);
+        _host.ShowVJoyDevices(this);
+        FillVJoyDevices(id == 0 ? 1 : id);
+        RefreshTargets();
+    }
+
+    /// <summary>Lists the 16 vJoy devices with what each has, picking id.</summary>
+    private void FillVJoyDevices(uint id)
+    {
+        var installed = _host.IsVJoyInstalled;
+        var options = _host.GetVJoyDevices().Select(d => new Option<uint>(d.Describe(installed), d.Id)).ToList();
+        VJoyIdCombo.ItemsSource = options;
+        VJoyIdCombo.SelectedItem = options.FirstOrDefault(o => o.Value == id) ?? options[0];
+    }
+
+    private bool TryGetVJoyId(out uint id)
+    {
+        id = (VJoyIdCombo.SelectedItem as Option<uint>)?.Value ?? 0;
+        return id is >= 1 and <= VJoyDeviceInfo.MaxDevices;
+    }
 
     /// <summary>Lists the vJoy slots the chosen vJoy device actually has (all of them if vJoy
     /// isn't installed), marking ones other mappings already write to, and preselects the first
@@ -406,10 +431,14 @@ public partial class RemapWindow : Window
         {
             VJoyLimitText.Text = "vJoy isn't available, so every slot is listed - check how vJoy device " + id + " is set up in Configure vJoy.";
         }
+        else if (!limits.SetUp)
+        {
+            VJoyLimitText.Text = $"vJoy device {id} isn't set up. Switch it on with the ... button next to it - or pick another vJoy device.";
+        }
         else if (options.Count == 0)
         {
             var what = SelectedType switch { OutputType.VJoyButton => "buttons", OutputType.VJoyHat => "hats", _ => "axes" };
-            VJoyLimitText.Text = $"vJoy device {id} has no {what}. Add some in Configure vJoy (Start menu), then reopen this window.";
+            VJoyLimitText.Text = $"vJoy device {id} has no {what}. Add some with the ... button next to the vJoy device.";
         }
 
         TargetOption Target(string name, ControlKind kind, int index)
@@ -441,7 +470,7 @@ public partial class RemapWindow : Window
                     : binding.Target.Kind switch { ControlKind.Axis => OutputType.VJoyAxis, ControlKind.Pov => OutputType.VJoyHat, _ => OutputType.VJoyButton };
                 if (!SelectOption(OutputTypeCombo, type)) return;
                 if (binding.Nudge != AxisNudge.None) SelectOption(NudgeCombo, binding.Nudge);
-                VJoyIdBox.Text = binding.Target.VJoyDeviceId.ToString();
+                FillVJoyDevices(binding.Target.VJoyDeviceId);
                 RefreshTargets();
                 TargetCombo.SelectedItem = (TargetCombo.ItemsSource as IEnumerable<TargetOption>)?.FirstOrDefault(t => t.Index == binding.Target.Index) ?? TargetCombo.SelectedItem;
                 mode = binding.Mode;
@@ -588,7 +617,7 @@ public partial class RemapWindow : Window
         {
             if (!TryGetVJoyId(out var id))
             {
-                Warn("The vJoy device number has to be from 1 to 16.");
+                Warn("Pick a vJoy device.");
                 return null;
             }
             if (TargetCombo.SelectedItem is not TargetOption target)

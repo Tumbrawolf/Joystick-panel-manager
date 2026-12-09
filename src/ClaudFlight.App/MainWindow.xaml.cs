@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
-using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,7 +15,9 @@ using ClaudFlight.Core.Models;
 using ClaudFlight.Core.Profiles;
 using ClaudFlight.Core.RawInput;
 using ClaudFlight.Core.StreamDock;
+using ClaudFlight.Core.TouchPanels;
 using ClaudFlight.Core.VJoy;
+using Microsoft.Win32;
 
 namespace ClaudFlight.App;
 
@@ -47,6 +48,9 @@ public partial class MainWindow : Window
         _keyRecorder = new KeyOutputRecorder(new SendInputKeyOutput());
         _engine = new MappingEngine(AllDevices, _vjoyRecorder, _keyRecorder);
         HookEngineEvents();
+        SendInputKeyOutput.Blocked += program => Notify(
+            $"Windows is blocking ClaudFlight's keyboard keys to {program ?? "the program in front"}, because it runs as administrator and ClaudFlight doesn't. "
+            + "Run ClaudFlight as administrator too (or the game normally) for its keys to reach it.");
 
         InitializeComponent();
         DataContext = this;
@@ -91,7 +95,7 @@ public partial class MainWindow : Window
     }
 
     private IEnumerable<IPhysicalDevice> AllDevices() =>
-        _deviceManager.Devices.Concat(_rawInputManager.Devices).Concat(_streamDockManager.Devices);
+        _deviceManager.Devices.Concat(_rawInputManager.Devices).Concat(_streamDockManager.Devices).Concat(_touchPanels.Devices);
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
@@ -107,19 +111,39 @@ public partial class MainWindow : Window
         // Auto-load whatever profile was active last time the app was closed, so renames,
         // calibration, and mappings persist across restarts without an explicit Load click.
         _settings = _settingsStore.Load();
+        var startupProblem = _settingsStore.LoadProblem;
         if (_settings.LastProfileName is { } lastName)
         {
-            try { _currentProfile = _profileStore.Load(lastName); }
-            catch (IOException) { /* profile file missing/moved; fall back to a blank profile */ }
+            try
+            {
+                _currentProfile = _profileStore.Load(lastName);
+            }
+            catch (FileNotFoundException)
+            {
+                // Deleted or moved outside ClaudFlight: start with a blank profile.
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException or InvalidOperationException)
+            {
+                // A damaged file must never stop the app starting (it would fail at every sign-in).
+                // Start blank under another name, so autosave can't write over the damaged file
+                // before the user has had a chance to restore it from Backups.
+                _currentProfile = new Profile { Name = _profileStore.UniqueName($"{lastName} (new)") };
+                startupProblem = (startupProblem is null ? "" : startupProblem + "\n\n")
+                    + $"Profile '{lastName}' couldn't be opened ({ex.Message}). ClaudFlight started with a new, empty profile instead; "
+                    + $"the old file is untouched - Backups... on the Profiles tab has earlier copies of it.";
+            }
         }
+        if (startupProblem is not null) Dispatcher.BeginInvoke(() => ShowStartupProblem(startupProblem), DispatcherPriority.ApplicationIdle);
 
         // Restore each Raw Input device's learned button set before the first refresh, so its
         // button count/numbering is already correct instead of starting at zero known buttons
         // and waiting for every key to be pressed again this session.
         SyncRawInputWithProfile();
+        HookXKeysReadout();
 
         _engine.LoadProfile(_currentProfile);
         RefreshDevices();
+        StartDeviceWatch();
         RebuildLayoutPages();
         RefreshProfileList();
         _timer.Start();
@@ -128,6 +152,22 @@ public partial class MainWindow : Window
         _autosaveTimer.Start();
         _gameWatchTimer.Tick += (_, _) => CheckGameProfiles();
         _gameWatchTimer.Start();
+    }
+
+    /// <summary>Tells the user something went wrong while starting - as a tray message when
+    /// started hidden at sign-in, else in a box.</summary>
+    private void ShowStartupProblem(string message)
+    {
+        if (IsVisible) MessageBox.Show(this, message, "ClaudFlight", MessageBoxButton.OK, MessageBoxImage.Warning);
+        else _trayIcon?.ShowBalloonTip(10000, "ClaudFlight", message, System.Windows.Forms.ToolTipIcon.Warning);
+    }
+
+    /// <summary>For the crash handler: lets go of every key ClaudFlight is holding and every vJoy
+    /// device it has, so nothing stays pressed in Windows or the game after the app is gone.</summary>
+    internal void ReleaseAllOutputs()
+    {
+        try { _engine.LoadProfile(new Profile()); } catch (Exception) { /* keep going: the vJoy part below matters too */ }
+        try { _vjoyManager.Dispose(); } catch (Exception) { }
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -153,6 +193,8 @@ public partial class MainWindow : Window
         _timer.Stop();
         _autosaveTimer.Stop();
         _gameWatchTimer.Stop();
+        StopDeviceWatch();
+        CloseAllTouchWindows();
         AutoSaveCurrentProfile();
         RememberCurrentProfile();
 
@@ -282,6 +324,11 @@ public partial class MainWindow : Window
         _rawInputManager.Refresh();
         _streamDockManager.Refresh();
 
+        // A device under a new Windows ID (another USB port, or identical sticks swapped) gets its
+        // own settings back before anything is shown.
+        var settingsMoved = MatchMovedDevices();
+        _touchPanels.Sync(_currentProfile.TouchPanels);
+
         // Raw Input keyboard-type devices (the real keyboard, any macro pad/streaming panel)
         // start hidden the first time they're ever seen, so Live Monitor isn't flooded with every
         // keyboard-type device on the system - restore just the ones actually wanted via the
@@ -297,7 +344,8 @@ public partial class MainWindow : Window
         var visible = new List<DeviceMonitorViewModel>();
         foreach (var device in AllDevices())
         {
-            var label = _currentProfile.DeviceLabels.GetValueOrDefault(device.InstanceGuid, device.Name);
+            // A touch panel's names are its layout's (see HarvestTouchLabels).
+            var label = device is TouchPanelDevice ? device.Name : _currentProfile.DeviceLabels.GetValueOrDefault(device.InstanceGuid, device.Name);
 
             if (_currentProfile.ExcludedDeviceGuids.Contains(device.InstanceGuid))
             {
@@ -373,6 +421,7 @@ public partial class MainWindow : Window
 
         Devices.Clear();
         foreach (var vm in ordered) Devices.Add(vm);
+        _cardsProfile = _currentProfile;
 
         ApplyButtonImages();
         RebuildCalibrationRows();
@@ -381,6 +430,11 @@ public partial class MainWindow : Window
 
         // The list was rebuilt, so the "Add back" picker lost its selection; show the first again.
         if (HiddenDevices.Count > 0) HiddenDevicesCombo.SelectedIndex = 0;
+
+        // The Layout page holds on to the old profile's pages until they're listed again.
+        if (settingsMoved) RestoreLayoutPageAfterMove();
+
+        AfterTouchPanelsSynced();
     }
 
     /// <summary>Builds one axis-mode row (see AxisModeRowViewModel) for a Raw Input mouse-style
@@ -667,18 +721,33 @@ public partial class MainWindow : Window
     /// saved rename every time this runs while it stays hidden.</summary>
     private void HarvestInputLabels()
     {
-        if (Devices.Count == 0) return;
-
-        foreach (var device in Devices) _currentProfile.DeviceLabels[device.DeviceGuid] = device.Label;
+        // The cards show the profile they were built from. Once another has taken its place
+        // (switching profile, Undo, a backup restored, settings moved between devices), what they
+        // show belongs to the old one and mustn't be written over the new one's names.
+        if (Devices.Count == 0 || !ReferenceEquals(_cardsProfile, _currentProfile)) return;
 
         foreach (var device in Devices)
         {
+            if (TouchLayoutFor(device.DeviceGuid) is not null) continue;
+            _currentProfile.DeviceLabels[device.DeviceGuid] = device.Label;
+        }
+
+        foreach (var device in Devices)
+        {
+            if (TouchLayoutFor(device.DeviceGuid) is { } touchLayout)
+            {
+                HarvestTouchLabels(device, touchLayout);
+                continue;
+            }
             foreach (var axis in device.Axes) UpsertInputLabel(device.DeviceGuid, ControlKind.Axis, (int)axis.Axis, axis.Label);
             foreach (var button in device.Buttons) UpsertInputLabel(device.DeviceGuid, ControlKind.Button, button.Index, button.Label);
             foreach (var pov in device.Povs) UpsertInputLabel(device.DeviceGuid, ControlKind.Pov, pov.Index, pov.Label);
             foreach (var hidden in device.HiddenControls) UpsertInputLabel(device.DeviceGuid, hidden.Kind, hidden.Index, hidden.Label);
         }
     }
+
+    /// <summary>The profile the Live Monitor cards were last built from (see HarvestInputLabels).</summary>
+    private Profile? _cardsProfile;
 
     private void UpsertInputLabel(Guid deviceGuid, ControlKind kind, int index, string label)
     {
@@ -723,7 +792,8 @@ public partial class MainWindow : Window
 
     private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)
     {
-        Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        // Only ever hand web pages to the browser: anything else would be run by Windows.
+        if (e.Uri.Scheme == Uri.UriSchemeHttps) Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
         e.Handled = true;
     }
 
@@ -786,22 +856,9 @@ public partial class MainWindow : Window
     private Profile BuildDeviceProfile(DeviceMonitorViewModel device)
     {
         HarvestInputLabels();
-        var guid = device.DeviceGuid;
-
-        return new Profile
-        {
-            Name = device.Label,
-            DeviceLabels = _currentProfile.DeviceLabels.TryGetValue(guid, out var label)
-                ? new Dictionary<Guid, string> { [guid] = label }
-                : [],
-            InputLabels = _currentProfile.InputLabels.Where(l => l.DeviceGuid == guid).ToList(),
-            AxisCalibrations = _currentProfile.AxisCalibrations.Where(c => c.DeviceGuid == guid).ToList(),
-            ExcludedControls = _currentProfile.ExcludedControls.Where(c => c.DeviceGuid == guid).ToList(),
-            Bindings = _currentProfile.Bindings.Where(b => b.Source.DeviceGuid == guid).ToList(),
-            KeyBindings = _currentProfile.KeyBindings.Where(k => k.Source.DeviceGuid == guid).ToList(),
-            ButtonImages = _currentProfile.ButtonImages.Where(i => i.DeviceGuid == guid).ToList(),
-            KeyScreenSettings = _currentProfile.KeyScreenSettings.Where(k => k.DeviceGuid == guid).ToList(),
-        };
+        var slice = DeviceSettings.Extract(_currentProfile, device.DeviceGuid);
+        slice.Name = device.Label;
+        return slice;
     }
 
     private void ImportDevice_Click(object sender, RoutedEventArgs e)
@@ -820,14 +877,19 @@ public partial class MainWindow : Window
         {
             imported = _profileStore.LoadFromFile(dialog.FileName);
         }
-        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             MessageBox.Show(this, $"Couldn't import that file:\n{ex.Message}", "Import device", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
 
+        var sourceGuid = FindAnyDeviceGuid(imported) ?? device.DeviceGuid;
+        var keepKeys = ConfirmImportedKeys(imported.KeyBindings.Where(k => k.Source.DeviceGuid == sourceGuid).ToList(), "Import device");
+        if (keepKeys is null) return;
+        if (keepKeys == false) imported.KeyBindings.Clear();
+
         ImportIntoDevice(device, imported);
-        MessageBox.Show(this, $"Imported '{imported.Name}' into '{device.Label}'.\n\nClick Save if you want to keep this in your saved profile.",
+        MessageBox.Show(this, $"Imported '{imported.Name}' into '{device.Label}'. It's saved in this profile straight away - Undo (Ctrl+Z) takes it back.",
             "Import device", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 

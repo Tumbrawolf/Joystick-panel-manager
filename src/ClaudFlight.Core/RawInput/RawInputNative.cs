@@ -94,6 +94,11 @@ internal static class RawInputNative
     public const uint RimTypeKeyboard = 1;
     public const uint RimTypeHid = 2;
     public const uint RidevInputSink = 0x00000100;
+    public const uint RidevDevNotify = 0x00002000;
+    public const int WmInputDeviceChange = 0x00FE;
+    public const int GidcRemoval = 2;
+    public const int WmWtsSessionChange = 0x02B1;
+    public const ushort MouseMoveAbsolute = 0x01;
     public const uint RidInput = 0x10000003;
     public const uint RidiDeviceName = 0x20000007;
     public const int WmInput = 0x00FF;
@@ -142,6 +147,13 @@ internal static class RawInputNative
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr GetModuleHandle(string? moduleName);
+
+    /// <summary>Asks for WM_WTSSESSION_CHANGE (lock, unlock, switch user...) for this session.</summary>
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    public static extern bool WTSRegisterSessionNotification(IntPtr hWnd, int flags);
+
+    [DllImport("wtsapi32.dll")]
+    public static extern bool WTSUnRegisterSessionNotification(IntPtr hWnd);
 
     /// <summary>Resolves a raw input device handle to its stable device path (e.g.
     /// "\\?\HID#VID_1038&amp;PID_2206&amp;..."), used as a persistent identity for the device

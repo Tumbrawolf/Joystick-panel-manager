@@ -1,0 +1,43 @@
+# Builds ClaudFlight, runs its tests and checks the code's formatting on every push and pull
+# request. Runs on Windows because the app uses WPF and Windows-only APIs.
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+# Read-only: the checks never change the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels a run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test --configuration Release --no-build --verbosity normal
+
+      - name: Check formatting
+        run: dotnet format --verify-no-changes --no-restore

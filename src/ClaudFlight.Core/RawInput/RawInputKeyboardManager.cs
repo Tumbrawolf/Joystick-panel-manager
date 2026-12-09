@@ -54,6 +54,11 @@ public sealed class RawInputKeyboardManager : IDisposable
     /// AxisReportMode. Absent entries default to reporting as-is under their native AxisType.</summary>
     private readonly Dictionary<(Guid DeviceGuid, AxisType NativeAxis), AxisModeEntry> _axisModes = [];
 
+    /// <summary>Every keystroke from a real keyboard (not ones typed by software): the device's
+    /// path, the virtual-key code, and whether it went down. For things that watch one device's
+    /// keys, like the X-keys tab's key readout.</summary>
+    public event Action<string, int, bool>? KeyboardKey;
+
     /// <summary>Fires when a device's button set grows - a brand new key was seen from it for the
     /// first time. Subscribers should persist (deviceGuid, vkey) so SeedKnownKeys can restore the
     /// same button numbering next launch.</summary>
@@ -64,9 +69,15 @@ public sealed class RawInputKeyboardManager : IDisposable
         _wndProcDelegate = WndProc;
         _hwnd = CreateMessageWindow();
         RegisterForInput();
+        // Keys let go of while the screen is locked never reach this window; forget them on lock.
+        RawInputNative.WTSRegisterSessionNotification(_hwnd, 0);
     }
 
     public IReadOnlyList<IPhysicalDevice> Devices { get; private set; } = [];
+
+    /// <summary>Every keyboard and mouse interface found by the last Refresh, under the ID its
+    /// settings are saved by (a combined device's keys are learned under its keyboard interface).</summary>
+    public IReadOnlyList<AttachedDevice> Interfaces { get; private set; } = [];
 
     /// <summary>Pre-populates axis-mode overrides from previously-saved data - called once at
     /// startup, same pattern as SeedKnownKeys.</summary>
@@ -170,6 +181,9 @@ public sealed class RawInputKeyboardManager : IDisposable
             }
         }
         Devices = devices;
+        Interfaces = raw
+            .Select(r => AttachedDevice.Create(r.Type == RawInputNative.RimTypeKeyboard ? "Keyboard" : "Mouse", ResolveGuid(r.Path), r.Path))
+            .ToList();
     }
 
     /// <summary>Pulls "VID_xxxx_PID_xxxx" out of a raw input device path for grouping interfaces
@@ -270,11 +284,12 @@ public sealed class RawInputKeyboardManager : IDisposable
         try
         {
             var written = RawInputNative.GetRawInputData(hRawInput, RawInputNative.RidInput, buffer, ref size, headerSize);
-            if (written != size) return;
+            if (written != size || size < headerSize) return;
 
+            // Only read a message as a keyboard or mouse one when Windows handed over enough bytes for it.
             var header = Marshal.PtrToStructure<RawInputHeader>(buffer);
-            if (header.Type == RawInputNative.RimTypeKeyboard) HandleKeyboardMessage(header, buffer);
-            else if (header.Type == RawInputNative.RimTypeMouse) HandleMouseMessage(header, buffer);
+            if (header.Type == RawInputNative.RimTypeKeyboard && size >= Marshal.SizeOf<RawInputKeyboardMessage>()) HandleKeyboardMessage(header, buffer);
+            else if (header.Type == RawInputNative.RimTypeMouse && size >= Marshal.SizeOf<RawInputMouseMessage>()) HandleMouseMessage(header, buffer);
         }
         finally
         {
@@ -286,13 +301,18 @@ public sealed class RawInputKeyboardManager : IDisposable
     {
         var message = Marshal.PtrToStructure<RawInputKeyboardMessage>(buffer);
         var vkey = (int)message.Keyboard.VKey;
-        if (!VirtualKeyTable.TryGetIndex(vkey, out _)) return;
-
-        var path = ResolveDevicePath(header.Device);
-        if (path is null) return;
-        var guid = ResolveGuid(path);
-
         var pressed = (message.Keyboard.Flags & RawInputNative.RiKeyBreak) == 0;
+
+        // Keys typed by software (including ClaudFlight's own) have no device.
+        var path = header.Device == IntPtr.Zero ? null : ResolveDevicePath(header.Device);
+        if (path is null) return;
+        KeyboardKey?.Invoke(path, vkey, pressed);
+        ApplyKey(ResolveGuid(path), vkey, pressed);
+    }
+
+    private void ApplyKey(Guid guid, int vkey, bool pressed)
+    {
+        if (!VirtualKeyTable.TryGetIndex(vkey, out _)) return;
 
         if (!_knownVKeysByDevice.TryGetValue(guid, out var known))
         {
@@ -324,8 +344,14 @@ public sealed class RawInputKeyboardManager : IDisposable
 
         var flags = message.Mouse.ButtonFlags;
 
-        _xDeltaByDevice[guid] = _xDeltaByDevice.GetValueOrDefault(guid) + message.Mouse.LastX;
-        _yDeltaByDevice[guid] = _yDeltaByDevice.GetValueOrDefault(guid) + message.Mouse.LastY;
+        // Under Remote Desktop, in a virtual machine, or from a pen tablet or touch screen, X/Y are
+        // where the pointer is (0-65535 across the screen) rather than how far it moved; adding
+        // those up as movement would slam a mouse-axis mapping to full deflection, so skip them.
+        if ((message.Mouse.Flags & RawInputNative.MouseMoveAbsolute) == 0)
+        {
+            _xDeltaByDevice[guid] = _xDeltaByDevice.GetValueOrDefault(guid) + message.Mouse.LastX;
+            _yDeltaByDevice[guid] = _yDeltaByDevice.GetValueOrDefault(guid) + message.Mouse.LastY;
+        }
 
         if ((flags & RawInputNative.RiMouseWheel) != 0)
         {
@@ -379,11 +405,40 @@ public sealed class RawInputKeyboardManager : IDisposable
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
-        if (msg == RawInputNative.WmInput)
+        switch ((int)msg)
         {
-            HandleRawInput(lParam);
+            case RawInputNative.WmInput:
+                HandleRawInput(lParam);
+                break;
+            case RawInputNative.WmInputDeviceChange when (int)wParam == RawInputNative.GidcRemoval:
+                ForgetDevice(lParam);
+                break;
+            case RawInputNative.WmWtsSessionChange:
+                ReleaseEverything();
+                break;
         }
         return RawInputNative.DefWindowProc(hWnd, msg, wParam, lParam);
+    }
+
+    /// <summary>A keyboard or mouse was unplugged: whatever it had held down is let go, so a
+    /// mapping on it doesn't stay pressed until it's plugged back in.</summary>
+    private void ForgetDevice(IntPtr handle)
+    {
+        if (!_handleToPath.Remove(handle, out var path)) return;
+        Release(ResolveGuid(path));
+    }
+
+    /// <summary>The screen was locked or unlocked, or the user switched: releases of keys and
+    /// buttons during that time went elsewhere, so treat everything as let go.</summary>
+    private void ReleaseEverything()
+    {
+        foreach (var guid in _pressedVKeysByDevice.Keys.Concat(_mouseButtonsByDevice.Keys).ToList()) Release(guid);
+    }
+
+    private void Release(Guid guid)
+    {
+        if (_pressedVKeysByDevice.TryGetValue(guid, out var pressed)) pressed.Clear();
+        if (_mouseButtonsByDevice.TryGetValue(guid, out var buttons)) Array.Clear(buttons);
     }
 
     private IntPtr CreateMessageWindow()
@@ -413,14 +468,16 @@ public sealed class RawInputKeyboardManager : IDisposable
         // HID report parser to decode - not needed unless a device turns out to require it.)
         var devices = new[]
         {
-            new RawInputDevice { UsagePage = 0x01, Usage = 0x06, Flags = RawInputNative.RidevInputSink, TargetWindow = _hwnd }, // Keyboard
-            new RawInputDevice { UsagePage = 0x01, Usage = 0x02, Flags = RawInputNative.RidevInputSink, TargetWindow = _hwnd }, // Mouse
+            new RawInputDevice { UsagePage = 0x01, Usage = 0x06, Flags = RawInputNative.RidevInputSink | RawInputNative.RidevDevNotify, TargetWindow = _hwnd }, // Keyboard
+            new RawInputDevice { UsagePage = 0x01, Usage = 0x02, Flags = RawInputNative.RidevInputSink | RawInputNative.RidevDevNotify, TargetWindow = _hwnd }, // Mouse
         };
         RawInputNative.RegisterRawInputDevices(devices, (uint)devices.Length, (uint)Marshal.SizeOf<RawInputDevice>());
     }
 
     public void Dispose()
     {
-        if (_hwnd != IntPtr.Zero) RawInputNative.DestroyWindow(_hwnd);
+        if (_hwnd == IntPtr.Zero) return;
+        RawInputNative.WTSUnRegisterSessionNotification(_hwnd);
+        RawInputNative.DestroyWindow(_hwnd);
     }
 }
